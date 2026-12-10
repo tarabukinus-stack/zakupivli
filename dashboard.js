@@ -125,7 +125,7 @@ const byId = id => document.getElementById(id);
       return cell;
     }
     const isFop = name => /^\s*(?:ф\s*\.?\s*о\s*\.?\s*п\.?(?=\s|["«.-])|фізична\s+особа[\s\-–—]+підприємець)/iu.test(name || '');
-    function appendOrganization(cell, organization, record) {
+    function appendOrganization(cell, organization, record, enableFopProfile) {
       const entry = document.createElement('div');
       entry.textContent = organization.name;
       if (organization.edrpou) {
@@ -142,7 +142,9 @@ const byId = id => document.getElementById(id);
         }
         entry.append(document.createElement('br'), code);
       }
-      if (!organization.edrpou && isFop(organization.name) && record) {
+      if (enableFopProfile) {
+        const codeLine = document.createElement('div');
+        codeLine.hidden = !isFop(organization.name);
         const code = document.createElement('button');
         code.type = 'button';
         code.className = 'company-code';
@@ -150,33 +152,53 @@ const byId = id => document.getElementById(id);
         code.dataset.fopName = organization.name;
         code.dataset.tenderId = record.id;
         code.dataset.tenderNumber = record.tenderID;
-        entry.append(document.createElement('br'), code);
-        window.procurementCompanyInfo?.observeFopCode(code);
+        codeLine.append(code);
+        entry.append(codeLine);
+        window.procurementCompanyInfo?.observeFopCode(entry, code, masked => {
+          if (!masked) return;
+          code.textContent = 'ІПН ' + masked;
+          codeLine.hidden = false;
+          enableFopProfile();
+        });
       }
       cell.append(entry);
     }
     function appendWinnerProfile(cell, winner, multipleWinners, record) {
       const code = String(winner.edrpou || '');
       const hasProfile = /^\d{8}$/.test(code) && !/^(\d)\1{7}$/.test(code);
-      const fop = !hasProfile && !code && isFop(winner.name) && record?.id;
-      const action = document.createElement(hasProfile || fop ? 'a' : 'button');
-      action.className = 'winner-profile';
-      action.textContent = hasProfile && multipleWinners ? 'Профіль · ' + code : 'Профіль';
-      action.setAttribute('aria-label', 'Профіль: ' + winner.name);
-      if (hasProfile || fop) {
-        const params = hasProfile ? new URLSearchParams({edrpou:code})
-          : new URLSearchParams({fop:record.id, name:winner.name});
-        action.href = './risks/?' + params.toString();
-        action.target = '_blank';
-        action.rel = 'noopener noreferrer';
-      } else {
+      const canCheckFop = !code && /^[a-f0-9]{32}$/i.test(record?.id || '') && Boolean(winner.name);
+      const item = document.createElement('div');
+      cell.append(item);
+      const label = hasProfile && multipleWinners ? 'Профіль · ' + code : 'Профіль';
+      const ariaLabel = 'Профіль: ' + winner.name;
+      function showLink(params) {
+        const link = document.createElement('a');
+        link.className = 'winner-profile';
+        link.textContent = label;
+        link.setAttribute('aria-label', ariaLabel);
+        link.href = './risks/?' + params.toString();
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        item.replaceChildren(link);
+      }
+      const showFopProfile = () => {
+        if (item.firstElementChild?.tagName !== 'A') {
+          showLink(new URLSearchParams({fop:record.id, name:winner.name}));
+        }
+      };
+      if (hasProfile) showLink(new URLSearchParams({edrpou:code}));
+      else if (canCheckFop && isFop(winner.name)) showFopProfile();
+      else {
+        const action = document.createElement('button');
+        action.className = 'winner-profile';
+        action.textContent = label;
+        action.setAttribute('aria-label', ariaLabel);
         action.type = 'button';
         action.disabled = true;
-        action.title = 'У Prozorro відсутній код ЄДРПОУ підприємства';
+        action.title = 'Ідентифікатор переможця не підтверджено';
+        item.append(action);
       }
-      const item = document.createElement('div');
-      item.append(action);
-      cell.append(item);
+      return canCheckFop ? showFopProfile : null;
     }
     function rowElement(record) {
       const row = document.createElement('tr');
@@ -217,11 +239,15 @@ const byId = id => document.getElementById(id);
       appendOrganization(addCell(row), {name: record.buyer, edrpou: record.buyerEdrpou}, record);
       const winnerCell = addCell(row);
       const winners = winnerDetails(record);
-      winners.forEach(winner => appendOrganization(winnerCell, winner, record));
-      if (!winners.length) winnerCell.textContent = 'Не визначено';
       const profileCell = addCell(row);
-      winners.forEach(winner => appendWinnerProfile(profileCell, winner, winners.length > 1, record));
-      if (!winners.length) profileCell.textContent = '—';
+      for (const winner of winners) {
+        const enableFopProfile = appendWinnerProfile(profileCell, winner, winners.length > 1, record);
+        appendOrganization(winnerCell, winner, record, enableFopProfile);
+      }
+      if (!winners.length) {
+        winnerCell.textContent = 'Не визначено';
+        profileCell.textContent = '—';
+      }
       addCell(row, statusNames[record.status] || record.status);
       return row;
     }

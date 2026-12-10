@@ -189,10 +189,7 @@
   async function privateFopNumber(tenderId, name) {
     const tender = await getTender(tenderId);
     if (!tender) return '';
-    const organizations = [
-      ...((tender.contracts || []).filter(c => ['active', 'terminated'].includes(c.status))),
-      ...((tender.awards || []).filter(a => a.status === 'active'))
-    ].flatMap(item => item.suppliers || []);
+    const organizations = (tender.bids || []).flatMap(bid => bid.tenderers || []);
     const wanted = fopName(name);
     const keys = new Set();
     for (const organization of organizations) {
@@ -207,18 +204,27 @@
 
   const mask = number => number ? '••••••' + number.slice(-4) : '';
 
-  async function populateFopButton(button) {
-    const number = await privateFopNumber(button.dataset.tenderId, button.dataset.fopName);
-    if (button.isConnected) button.textContent = number ? 'ІПН ' + mask(number) : 'ІПН · джерело';
-  }
-
+  const pendingFopChecks = new WeakMap();
   const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
     for (const item of entries) {
       if (!item.isIntersecting) continue;
       observer.unobserve(item.target);
-      populateFopButton(item.target);
+      const check = pendingFopChecks.get(item.target);
+      pendingFopChecks.delete(item.target);
+      if (item.target.isConnected) check?.();
     }
   }) : null;
+
+  function observeFopCode(entry, button, onResult) {
+    async function check() {
+      const number = await privateFopNumber(button.dataset.tenderId, button.dataset.fopName);
+      if (button.isConnected) onResult(mask(number));
+    }
+    if (observer) {
+      pendingFopChecks.set(entry, check);
+      observer.observe(entry);
+    } else check();
+  }
 
   async function openFopCard(button) {
     const {fopName: name, tenderId, tenderNumber} = button.dataset;
@@ -239,7 +245,7 @@
       link.href = 'https://prozorro.gov.ua/uk/tender/' + encodeURIComponent(tenderNumber);
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = 'Відкрити закупівлю в Prozorro';
+      link.textContent = 'Протокол розкриття пропозицій у Prozorro';
       sources.append(link);
     }
     if (!dialog.open) dialog.showModal();
@@ -273,7 +279,7 @@
 
   window.procurementCompanyInfo = {
     fopProfile,
-    observeFopCode: button => observer ? observer.observe(button) : populateFopButton(button),
+    observeFopCode,
     buyerRegion: async row => (await getTender(row.id))?.procuringEntity?.address?.region || '',
     directors: async code => {
       if (!validCode(code)) return [];
