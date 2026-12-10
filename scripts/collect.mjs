@@ -4,7 +4,15 @@ import { execFileSync } from 'node:child_process';
 
 const API = 'https://public-api.prozorro.gov.ua/api/2.5';
 const FILE = path.resolve('data/tenders.json');
-const MIN_PUBLISHED = Date.parse('2026-12-01T00:00:00+02:00');
+const FIRST_DAY = '2026-01-01';
+const MIN_PUBLISHED = Date.parse(FIRST_DAY + 'T00:00:00+02:00');
+const MONTHS_DIR = path.resolve('data/months');
+const MONTH_FORMAT = new Intl.DateTimeFormat('en', {year: 'numeric', month: '2-digit', timeZone: 'Europe/Kyiv'});
+
+function monthKey(date) {
+  const parts = MONTH_FORMAT.formatToParts(new Date(date));
+  return ['year', 'month'].map(type => parts.find(part => part.type === type).value).join('-');
+}
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function getJson(url) {
@@ -149,37 +157,72 @@ async function detail(id) {
 }
 
 const existing = JSON.parse(await fs.readFile(FILE, 'utf8'));
-const rows = new Map((existing.records || []).map(row => [row.id, row]));
+const archive = process.env.SYNC_MODE !== 'recent';
+const forceArchive = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+if (archive && existing.archiveComplete && !forceArchive) {
+  console.log('Архів від 01.01.2026 вже зібрано.');
+  process.exit(0);
+}
+
 const scanStarted = new Date().toISOString();
-const from = process.env.START_DATE || '2026-12-01';
-const fromDate = Date.parse(`${from}T00:00:00+02:00`);
-if (!Number.isFinite(fromDate)) throw new Error(`Некоректна дата START_DATE: ${from}`);
+const archiveCursor = existing.archiveCursor;
+const from = process.env.START_DATE || FIRST_DAY;
+const fromDate = Date.parse(from + 'T00:00:00+02:00');
+if (!Number.isFinite(fromDate)) throw new Error('Некоректна дата START_DATE: ' + from);
 const lastComplete = Date.parse(existing.lastCompleteAt || '');
-const cutoff = process.env.GITHUB_EVENT_NAME === 'schedule' && Number.isFinite(lastComplete)
-  ? Math.max(MIN_PUBLISHED, lastComplete - 86_400_000)
-  : Math.max(MIN_PUBLISHED, fromDate);
+const cutoff = archive ? Math.max(MIN_PUBLISHED, fromDate)
+  : Math.max(MIN_PUBLISHED, (Number.isFinite(lastComplete) ? lastComplete : Date.now() - 259_200_000) - 86_400_000);
+const deadline = Date.now() + 3.25 * 60 * 60 * 1000;
+const rows = new Map();
+const dirtyMonths = new Set();
+const months = new Set(existing.months || []);
+for (const month of months) {
+  const data = JSON.parse(await fs.readFile(path.join(MONTHS_DIR, month + '.json'), 'utf8'));
+  for (const row of data.records) rows.set(row.id, row);
+}
+for (const row of existing.records || []) {
+  if (!Number.isFinite(Date.parse(row.createdAt))) continue;
+  rows.set(row.id, row);
+  dirtyMonths.add(monthKey(row.createdAt));
+}
 
 function git(...args) {
   execFileSync('git', args, { stdio: 'inherit' });
 }
 
+let nextCursor = archive && existing.archiveCutoff === cutoff ? archiveCursor : null;
 async function save(complete) {
-  const records = [...rows.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  await fs.mkdir(MONTHS_DIR, {recursive: true});
+  const monthRows = new Map([...dirtyMonths].map(month => [month, []]));
+  for (const row of rows.values()) {
+    const month = monthKey(row.createdAt);
+    monthRows.get(month)?.push(row);
+  }
+  for (const [month, records] of monthRows) {
+    records.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    await fs.writeFile(path.join(MONTHS_DIR, month + '.json'), JSON.stringify({records}) + '\n');
+    months.add(month);
+  }
+  const archiveComplete = archive ? (complete && cutoff === MIN_PUBLISHED) : Boolean(existing.archiveComplete);
   const snapshot = {
     generatedAt: new Date().toISOString(),
-    lastCompleteAt: complete ? scanStarted : existing.lastCompleteAt || null,
-    collecting: !complete,
+    lastCompleteAt: complete && !archive ? scanStarted : existing.lastCompleteAt || null,
+    archiveCutoff: archive ? cutoff : existing.archiveCutoff || null,
+    archiveCursor: archive ? (complete ? null : nextCursor) : archiveCursor || null,
+    archiveComplete,
+    collecting: !archiveComplete || !complete,
     source: 'Prozorro public API',
-    records
+    months: [...months].sort()
   };
   await fs.writeFile(FILE, JSON.stringify(snapshot, null, 2) + '\n');
   if (process.env.PUBLISH_PROGRESS === '1') {
-    git('add', 'data/tenders.json');
+    git('add', 'data/tenders.json', 'data/months');
     git('commit', '-m', complete ? 'Complete procurement refresh' : 'Publish collected procurements');
     git('pull', '--rebase', 'origin', 'main');
     git('push', 'origin', 'HEAD:main');
   }
-  console.log(`Збережено записів: ${records.length}; збір завершено: ${complete}`);
+  dirtyMonths.clear();
+  console.log(`Записів: ${rows.size}; архів зібрано: ${archiveComplete}`);
 }
 
 const feedUrl = new URL(`${API}/tenders`);
@@ -188,7 +231,8 @@ feedUrl.search = new URLSearchParams({
   descending: '1',
   opt_fields: 'public_modified,procuringEntity,tenderID'
 });
-const cursors = new Set();
+if (nextCursor) feedUrl.searchParams.set('offset', nextCursor);
+const cursors = new Set(nextCursor ? [nextCursor] : []);
 const seen = new Set();
 let pages = 0;
 let changed = false;
@@ -203,41 +247,61 @@ for (;;) {
   pages++;
   let stop = false;
   const batch = [];
+  let pageFailures = 0;
   for (const item of page.data) {
     const modified = Number(item.public_modified) * 1000 || Date.parse(item.dateModified || '');
     if (modified && modified < cutoff) { stop = true; break; }
     if (!item.id || seen.has(item.id)) continue;
     const buyer = item.procuringEntity;
     const tenderDay = item.tenderID?.match(/^UA-(\d{4}-\d{2}-\d{2})-/)?.[1];
-    if (!rows.has(item.id) && tenderDay && tenderDay < '2026-12-01') continue;
+    if (!rows.has(item.id) && tenderDay && tenderDay < FIRST_DAY) continue;
     if (!rows.has(item.id) && (buyer?.address?.region || buyer?.address?.region_en) && !isZaporizhzhia(buyer)) continue;
+    if (modified && rows.get(item.id)?.feedModified === modified) continue;
     seen.add(item.id);
-    batch.push(item.id);
+    batch.push({id: item.id, modified});
   }
   for (let offset = 0; offset < batch.length; offset += 16) {
-    const ids = batch.slice(offset, offset + 16);
-    const results = await Promise.allSettled(ids.map(detail));
+    const candidates = batch.slice(offset, offset + 16);
+    const results = await Promise.allSettled(candidates.map(item => detail(item.id)));
     for (let i = 0; i < results.length; i++) {
       const result = results[i];
+      const {id, modified} = candidates[i];
       if (result.status === 'rejected') {
-        if (result.reason?.status !== 404) failures++;
-        console.warn(`Не вдалося отримати ${ids[i]}: ${result.reason?.message}`);
+        if (result.reason?.status !== 404) { failures++; pageFailures++; }
+        console.warn(`Не вдалося отримати ${id}: ${result.reason?.message}`);
         continue;
       }
-      if (!result.value) { failures++; continue; }
+      if (!result.value) { failures++; pageFailures++; continue; }
       const row = normalize(result.value);
-      if (row) { rows.set(ids[i], row); changed = true; }
-      else if (rows.delete(ids[i])) changed = true;
+      const previous = rows.get(id);
+      if (previous) dirtyMonths.add(monthKey(previous.createdAt));
+      if (row) {
+        if (modified) row.feedModified = modified;
+        rows.set(id, row);
+        dirtyMonths.add(monthKey(row.createdAt));
+        changed = true;
+      } else if (rows.delete(id)) changed = true;
     }
     await sleep(180);
   }
-  if (changed && (lastSaved === 0 || Date.now() - lastSaved >= 300_000)) {
+  if (!pageFailures && !failures && !stop) {
+    const cursor = page.next_page?.offset;
+    if (!cursor || cursors.has(cursor)) throw new Error('Prozorro feed не повернув новий курсор');
+    nextCursor = cursor;
+  }
+  if ((changed || dirtyMonths.size || archive) && (lastSaved === 0 || Date.now() - lastSaved >= 300_000)) {
     await save(false);
     changed = false;
     lastSaved = Date.now();
   }
   if (pages % 10 === 0) console.log(`Сторінок: ${pages}; перевірено карток: ${seen.size}; у таблиці: ${rows.size}`);
   if (stop) break;
+  if (archive && Date.now() >= deadline) {
+    if (failures) break;
+    await save(false);
+    console.log('Архів продовжиться з цього місця на наступному запуску.');
+    process.exit(0);
+  }
   const cursor = page.next_page?.offset;
   if (!cursor || cursors.has(cursor)) throw new Error('Prozorro feed не повернув новий курсор');
   cursors.add(cursor);
@@ -246,7 +310,7 @@ for (;;) {
 }
 
 if (failures) {
-  if (changed) await save(false);
+  if (changed || dirtyMonths.size) await save(false);
   throw new Error(`Не вдалося отримати карток: ${failures}. Наступний запуск повторить цей період.`);
 }
 await save(true);
