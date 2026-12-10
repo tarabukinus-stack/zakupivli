@@ -53,12 +53,7 @@
       ? supplierCode(organization) === uniqueCode : named(organization);
   }
 
-  function groupDocuments(tender, selectedWinner) {
-    const lots = new Map((tender.lots || []).map((lot, index) => [
-      lot.id, 'Лот ' + (index + 1) + (lot.title ? ' · ' + lot.title : '')
-    ]));
-    const groups = new Map();
-    const winnerGroups = new Map();
+  function winnerContext(tender, selectedWinner) {
     const bids = tender.bids || [];
     const bidsById = new Map(bids.filter(bid => bid.id).map(bid => [bid.id, bid]));
     const contracts = tender.contracts || [];
@@ -72,6 +67,29 @@
       ...awards.filter(award => award.status === 'active').flatMap(awardSuppliers),
       ...confirmedContracts.flatMap(contract => contract.suppliers || [])
     ]);
+    return {bids, bidsById, contracts, awards, awardSuppliers, confirmedContracts, matchesWinner};
+  }
+
+  function contractsForWinner(tender, winner) {
+    const {contracts, awards, awardSuppliers, confirmedContracts, matchesWinner} = winnerContext(tender, winner);
+    const winnerAwardIds = new Set(awards.filter(award => award.id && award.status === 'active'
+      && awardSuppliers(award).some(matchesWinner)).map(award => award.id));
+    const confirmed = new Set(confirmedContracts);
+    return contracts.filter(contract => {
+      const linked = winnerAwardIds.has(contract.awardID);
+      if (!confirmed.has(contract) && (!linked || ['cancelled', 'unsuccessful'].includes(contract.status))) return false;
+      return contract.suppliers?.length ? contract.suppliers.some(matchesWinner) : linked;
+    });
+  }
+
+  function groupDocuments(tender, selectedWinner) {
+    const lots = new Map((tender.lots || []).map((lot, index) => [
+      lot.id, 'Лот ' + (index + 1) + (lot.title ? ' · ' + lot.title : '')
+    ]));
+    const groups = new Map();
+    const winnerGroups = new Map();
+    const {bids, bidsById, contracts, awards, awardSuppliers, confirmedContracts, matchesWinner}
+      = winnerContext(tender, selectedWinner);
     const includedContracts = new Set();
     function add(target, group, file) {
       const doc = documentLink(file);
@@ -173,12 +191,73 @@
     return details;
   }
 
-  async function open(record, button, winner) {
+  function contractDocumentGroups(summary, details, fallbackNumber) {
+    const label = 'Договір ' + (details?.contractID || summary.contractID || fallbackNumber);
+    const changes = details?.changes || summary.changes || [];
+    const changeLabels = new Map(changes.filter(change => change.id).map((change, index) => [
+      change.id, change.changeNumber ? 'Зміна № ' + change.changeNumber : 'Зміна ' + (index + 1)
+    ]));
+    const documents = new Map();
+    for (const entry of [...(summary.documents || []), ...(details?.documents || [])]) {
+      if (entry) documents.set(entry.id || JSON.stringify([entry.url, entry.title]), entry);
+    }
+    for (const change of changes) {
+      for (const entry of change.documents || []) {
+        if (entry) documents.set(entry.id || JSON.stringify([entry.url, entry.title]), {
+          ...entry, documentOf: 'change', relatedItem: change.id
+        });
+      }
+    }
+    const mainFiles = new Map();
+    const changeFiles = new Map();
+    for (const [key, entry] of documents) {
+      const file = documentLink(entry);
+      if (!file) continue;
+      if (entry.documentOf !== 'change') mainFiles.set(key, file);
+      else {
+        const change = changeLabels.get(entry.relatedItem) || 'Зміни до договору';
+        if (!changeFiles.has(change)) changeFiles.set(change, new Map());
+        changeFiles.get(change).set(key, file);
+      }
+    }
+    const groups = new Map();
+    if (mainFiles.size) groups.set(label, mainFiles);
+    for (const [change, files] of changeFiles) groups.set(label + ' · ' + change, files);
+    return groups;
+  }
+
+  async function showContractDocuments(tender, winner, current, status, container) {
+    const contracts = contractsForWinner(tender, winner);
+    if (!contracts.length) {
+      status.textContent = 'У Prozorro немає пов’язаного договору для цього переможця.';
+      return;
+    }
+    const companyInfo = window.procurementCompanyInfo;
+    const results = await Promise.allSettled(contracts.map(contract => companyInfo?.getContract?.(contract.id)));
+    if (current !== request || !dialog.open) return;
+
+    let unavailable = false;
+    for (const [index, result] of results.entries()) {
+      const details = result.status === 'fulfilled' ? result.value : null;
+      if (!details) unavailable = true;
+      const groups = contractDocumentGroups(contracts[index], details, index + 1);
+      for (const [title, files] of groups) {
+        const group = groupElement(title, files);
+        group.open = true;
+        container.append(group);
+      }
+    }
+    if (unavailable) status.textContent = 'Не вдалося отримати всі деталі договорів. Нижче доступні файли з картки закупівлі, якщо вони є.';
+    else status.textContent = container.firstElementChild ? '' : 'У деталях договору немає доступних публічних файлів.';
+  }
+
+  async function open(record, button, winner, contractOnly = false) {
     dialog ||= buildDialog();
     opener = button;
     const current = ++request;
+    const heading = contractOnly ? 'Документи договору' : 'Документи переможця';
     dialog.querySelector('h2').textContent = winner
-      ? 'Документи переможця · ' + winner.name : 'Документи · ' + record.tenderID;
+      ? heading + ' · ' + winner.name : 'Документи · ' + record.tenderID;
     dialog.querySelector('[data-tender-source]').href = 'https://prozorro.gov.ua/uk/tender/'
       + encodeURIComponent(record.tenderID);
     const status = dialog.querySelector('[role="status"]');
@@ -195,6 +274,11 @@
     if (current !== request || !dialog.open) return;
     if (!tender) {
       status.textContent = 'Не вдалося завантажити перелік. Відкрийте закупівлю в Prozorro.';
+      return;
+    }
+    if (contractOnly && winner) {
+      status.textContent = 'Завантажуємо деталі договору…';
+      await showContractDocuments(tender, winner, current, status, container);
       return;
     }
     const {groups, winnerGroups} = groupDocuments(tender, winner);
