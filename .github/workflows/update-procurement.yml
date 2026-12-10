@@ -1,6 +1,9 @@
 name: Оновлення закупівель
 
 on:
+  push:
+    branches: [main]
+    paths: ['scripts/collect.mjs']
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
@@ -15,7 +18,7 @@ permissions:
 
 concurrency:
   group: procurement-update
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   collect:
@@ -42,5 +45,6 @@ jobs:
             echo "Нових змін немає"
           else
             git commit -m "Оновити дані закупівель Prozorro"
+            git pull --rebase origin main
             git push
           fi
