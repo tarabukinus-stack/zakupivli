@@ -179,7 +179,7 @@ function showProfile() {
   if (!company) return;
   const p = summarize(company.rows);
   byId('name').textContent = company.name;
-  byId('code').textContent = company.fop ? ('ФОП · ІПН ' + (company.masked || 'не підтверджено у відкритих даних')) : 'ЄДРПОУ ' + company.code;
+  byId('code').textContent = company.fop ? ('ФОП · ІПН ' + (company.taxNumber || 'не підтверджено у відкритих даних')) : 'ЄДРПОУ ' + company.code;
   byId('metrics').replaceChildren(
     metric(company.rows.length, 'Закупівель із цим переможцем'),
     metric(p.leader ? percent.format(p.share) : '—', 'Частка найбільшого замовника'),
@@ -226,7 +226,7 @@ async function loadPeriod() {
       if (profile) {
         const selectedRows = profile.verified ? profile.rows : [anchor];
         state.companies.set('selected-fop', {
-          code:'', name:state.fop.name, fop:true, masked:profile.masked, verified:profile.verified,
+          code:'', name:state.fop.name, fop:true, taxNumber:profile.taxNumber, verified:profile.verified,
           rows:selectedRows.map(row => ({row, amount:attributableAmount(row)}))
         });
         state.selected = 'selected-fop';

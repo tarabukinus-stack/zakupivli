@@ -213,8 +213,6 @@
     return (await findFopDetails(tenderId, name))?.number || '';
   }
 
-  const mask = number => number ? '••••••' + number.slice(-4) : '';
-
   const pendingFopChecks = new WeakMap();
   const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
     for (const item of entries) {
@@ -229,7 +227,7 @@
   function observeFopCode(entry, button, onResult) {
     async function check() {
       const number = await privateFopNumber(button.dataset.tenderId, button.dataset.fopName);
-      if (button.isConnected) onResult(mask(number));
+      if (button.isConnected) onResult(number);
     }
     if (observer) {
       pendingFopChecks.set(entry, check);
@@ -262,7 +260,7 @@
     if (!dialog.open) dialog.showModal();
     const details = await findFopDetails(tenderId, name);
     if (seq !== request || !dialog.open) return;
-    field('code', mask(details?.number) || 'Номер не підтверджено у відкритих даних');
+    field('code', details?.number || 'Номер не підтверджено у відкритих даних');
     field('address', details?.address ? details.address + ' (адреса в Prozorro)' : 'Адреса в Prozorro недоступна');
   }
 
@@ -280,7 +278,7 @@
       }));
       batch.forEach((row, j) => { if (numbers[j] === number) verified.push(row); });
     }
-    return {masked:mask(number), rows:verified, verified:Boolean(number), candidates:matches.length};
+    return {taxNumber:number, rows:verified, verified:Boolean(number), candidates:matches.length};
   }
 
   document.addEventListener('click', event => {

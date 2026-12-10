@@ -154,9 +154,9 @@ const byId = id => document.getElementById(id);
         code.dataset.tenderNumber = record.tenderID;
         codeLine.append(code);
         entry.append(codeLine);
-        window.procurementCompanyInfo?.observeFopCode(entry, code, masked => {
-          if (!masked) return;
-          code.textContent = 'ІПН ' + masked;
+        window.procurementCompanyInfo?.observeFopCode(entry, code, taxNumber => {
+          if (!taxNumber) return;
+          code.textContent = 'ІПН ' + taxNumber;
           codeLine.hidden = false;
           enableFopProfile();
         });
