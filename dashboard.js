@@ -196,7 +196,7 @@ const byId = id => document.getElementById(id);
         byId('resultText').textContent = 'Показано ' + Math.min(visible, shown.length) + ' із ' + shown.length;
         byId('rows').replaceChildren(...shown.slice(0, visible).map(rowElement));
       } else {
-        byId('resultText').textContent = !loadedMonth ? 'Завантаження закупівель…' : (!records.length && (snapshot?.collecting || !snapshot?.generatedAt) ? 'Дані за цей місяць ще завантажуються' : 'За фільтрами закупівель не знайдено');
+        byId('resultText').textContent = !loadedMonth ? 'Завантаження закупівель…' : (!records.length && (snapshot?.collecting || !snapshot?.generatedAt) ? (loadedMonth === 'all' ? 'Дані за весь період ще завантажуються' : 'Дані за цей місяць ще завантажуються') : 'За фільтрами закупівель не знайдено');
         const row = document.createElement('tr');
         const cell = addCell(row, byId('resultText').textContent, 'empty');
         cell.colSpan = 7;
@@ -214,7 +214,7 @@ const byId = id => document.getElementById(id);
         options.push(new Option(label[0].toLocaleUpperCase('uk') + label.slice(1), monthOf(date.toISOString())));
       }
       const month = byId('month');
-      month.replaceChildren(...options.reverse());
+      month.replaceChildren(new Option('За весь період', 'all'), ...options.reverse());
       month.value = current;
     }
 
@@ -239,12 +239,27 @@ const byId = id => document.getElementById(id);
       try {
         const data = await fetchData('tenders.json');
         if (loadedMonth === requestedMonth && data.generatedAt === snapshot?.generatedAt) return;
-        const monthData = data.months?.includes(requestedMonth) ? await fetchData('months/' + requestedMonth + '.json') : data;
+        let monthData = data.records || [];
+        const publishedMonths = data.months || [];
+        if (requestedMonth === 'all') {
+          const monthlyRecords = [];
+          for (let i = 0; i < publishedMonths.length; i += 4) {
+            const batch = await Promise.all(publishedMonths.slice(i, i + 4)
+              .map(month => fetchData('months/' + month + '.json')));
+            if (requestId !== refreshId) return;
+            monthlyRecords.push(...batch.flatMap(result => result.records || []));
+          }
+          const unique = new Map([...monthData, ...monthlyRecords].map(row => [row.id, row]));
+          monthData = [...unique.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        } else if (publishedMonths.includes(requestedMonth)) {
+          const result = await fetchData('months/' + requestedMonth + '.json');
+          monthData = result.records || [];
+        }
         if (requestId !== refreshId) return;
         snapshot = data;
         loadedMonth = requestedMonth;
-        records = (monthData.records || [])
-          .filter(row => monthOf(row.createdAt) === requestedMonth)
+        records = monthData
+          .filter(row => requestedMonth === 'all' || monthOf(row.createdAt) === requestedMonth)
           .map(row => ({...row, currency: row.currency || 'UAH'}));
         byId('updated').textContent = data.collecting ? 'Збір триває · дані додаються'
           : data.generatedAt ? 'Оновлено ' + stampFormat.format(new Date(data.generatedAt)) : 'Очікується перше оновлення';
