@@ -203,15 +203,16 @@ const byId = id => document.getElementById(id);
       }
       return canCheckFop ? showFopProfile : null;
     }
-    function appendDocumentsButton(container, record, winner) {
+    function appendDocumentsButton(container, record, winner, contractOnly = false) {
       if (!/^[a-f0-9]{32}$/i.test(record.id || '') || !window.procurementDocuments) return;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'tender-documents-button';
-      button.textContent = 'Документи';
+      button.textContent = contractOnly ? 'Документи договору' : 'Документи';
       button.setAttribute('aria-haspopup', 'dialog');
-      button.setAttribute('aria-label', winner ? 'Документи переможця: ' + winner.name : 'Документи закупівлі ' + record.tenderID);
-      button.addEventListener('click', () => window.procurementDocuments.open(record, button, winner));
+      const label = contractOnly ? 'Документи договору' : 'Документи переможця';
+      button.setAttribute('aria-label', winner ? label + ': ' + winner.name : 'Документи закупівлі ' + record.tenderID);
+      button.addEventListener('click', () => window.procurementDocuments.open(record, button, winner, contractOnly));
       container.append(button);
     }
     function rowElement(record) {
@@ -260,6 +261,7 @@ const byId = id => document.getElementById(id);
         const entry = appendOrganization(winnerCell, winner, record, enableFopProfile);
         entry.classList.add('winner-entry');
         appendDocumentsButton(entry, record, winner);
+        appendDocumentsButton(entry, record, winner, true);
       }
       if (!winners.length) {
         winnerCell.textContent = 'Не визначено';
