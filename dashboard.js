@@ -209,9 +209,9 @@ const byId = id => document.getElementById(id);
       button.type = 'button';
       button.className = 'tender-documents-button';
       const label = contractOnly ? 'Документи договору' : 'Документи пропозиції';
-      button.textContent = winner ? label : 'Документи';
+      button.textContent = winner ? label : 'Тендерна документація';
       button.setAttribute('aria-haspopup', 'dialog');
-      button.setAttribute('aria-label', winner ? label + ' · ' + winner.name : 'Документи закупівлі ' + record.tenderID);
+      button.setAttribute('aria-label', winner ? label + ' · ' + winner.name : 'Тендерна документація · ' + record.tenderID);
       button.addEventListener('click', () => window.procurementDocuments.open(record, button, winner, contractOnly));
       container.append(button);
     }
