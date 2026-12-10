@@ -1,20 +1,51 @@
 const byId = id => document.getElementById(id);
     const fields = ['month', 'minimum', 'maximum', 'category', 'buyer', 'supplier', 'query'];
     const categoryNames = {
-      '03':'Сільське господарство', '09':'Паливо, електроенергія та енергоносії',
-      '15':'Продукти харчування', '18':'Одяг і взуття', '22':'Друкована продукція',
-      '24':'Хімічна продукція', '30':'Комп’ютерна та офісна техніка',
-      '31':'Електричне обладнання', '32':'Телекомунікаційне обладнання',
-      '33':'Медичне обладнання та ліки', '34':'Транспорт і запчастини',
-      '35':'Обладнання для безпеки', '38':'Лабораторне та вимірювальне обладнання',
-      '39':'Меблі та побутові товари', '42':'Промислове обладнання', '43':'Будівельна техніка',
-      '44':'Будівельні матеріали', '45':'Будівельні роботи та поточний ремонт',
-      '48':'Програмне забезпечення', '50':'Ремонт і технічне обслуговування',
-      '55':'Готельні послуги та харчування', '60':'Транспортні послуги', '64':'Пошта та зв’язок',
-      '65':'Комунальні послуги', '66':'Фінансові та страхові послуги',
-      '71':'Архітектура, інженерія та інспектування', '72':'ІТ-послуги',
-      '79':'Ділові та професійні послуги', '80':'Освіта', '85':'Охорона здоров’я',
-      '90':'Прибирання, відходи та послуги для довкілля', '92':'Культура та спорт'
+      "14": "Гірнича продукція, неблагородні метали та супутня продукція",
+      "15": "Продукти харчування, напої, тютюн та супутня продукція",
+      "16": "Сільськогосподарська техніка",
+      "18": "Одяг, взуття, сумки та аксесуари",
+      "19": "Шкіряні та текстильні, пластмасові та гумові матеріали",
+      "22": "Друкована та супутня продукція",
+      "24": "Хімічна продукція",
+      "30": "Офісна та комп’ютерна техніка, устаткування та приладдя, крім меблів та пакетів програмного забезпечення",
+      "31": "Електротехнічне устаткування, апаратура, обладнання та матеріали; освітлювальне устаткування",
+      "32": "Радіо-, телевізійна, комунікаційна, телекомунікаційна та супутня апаратура й обладнання",
+      "33": "Медичне обладнання, фармацевтична продукція та засоби особистої гігієни",
+      "34": "Транспортне обладнання та допоміжне приладдя до нього",
+      "35": "Охоронне, протипожежне, поліцейське та оборонне обладнання",
+      "37": "Музичні інструменти, спортивні товари, ігри, іграшки, ремісничі, художні матеріали та приладдя",
+      "38": "Лабораторне, оптичне та високоточне обладнання (крім лінз)",
+      "39": "Меблі (у тому числі офісні меблі), меблево-декоративні вироби, побутова техніка (крім освітлювального обладнання) та засоби для чищення",
+      "41": "Зібрана дощова та очищена вода",
+      "42": "Промислова техніка",
+      "43": "Гірничодобувне та будівельне обладнання",
+      "44": "Конструкції та конструкційні матеріали; допоміжна будівельна продукція (крім електроапаратури)",
+      "45": "Будівельні роботи та поточний ремонт",
+      "48": "Пакети програмного забезпечення та інформаційні системи",
+      "50": "Послуги з ремонту і технічного обслуговування",
+      "51": "Послуги зі встановлення (крім програмного забезпечення)",
+      "55": "Готельні, ресторанні послуги та послуги з роздрібної торгівлі",
+      "60": "Транспортні послуги (крім транспортування відходів)",
+      "63": "Додаткові та допоміжні транспортні послуги; послуги туристичних агентств",
+      "64": "Поштові та телекомунікаційні послуги",
+      "65": "Комунальні послуги",
+      "66": "Фінансові та страхові послуги",
+      "70": "Послуги у сфері нерухомості",
+      "71": "Архітектурні, будівельні, інженерні та інспекційні послуги",
+      "72": "Послуги у сфері інформаційних технологій: консультування, розробка програмного забезпечення, послуги мережі Інтернет і послуги з підтримки",
+      "73": "Послуги у сфері НДДКР та пов’язані консультаційні послуги",
+      "75": "Адміністративні, оборонні послуги та послуги у сфері соціального захисту",
+      "76": "Послуги, пов’язані з нафтогазовою промисловістю",
+      "77": "Послуги у сфері сільського господарства, лісівництва, рослинництва, водного господарства та бджільництва",
+      "79": "Ділові послуги: юридичні, маркетингові, консультаційні, кадрові, поліграфічні та охоронні",
+      "80": "Послуги у сфері освіти та навчання",
+      "85": "Послуги у сфері охорони здоров’я та соціальної допомоги",
+      "90": "Послуги у сферах поводження зі стічними водами та сміттям, послуги у сферах санітарії та охорони довкілля",
+      "92": "Послуги у сфері відпочинку, культури та спорту",
+      "98": "Інші громадські, соціальні та особисті послуги",
+      "03": "Сільськогосподарська, фермерська продукція, продукція рибальства, лісівництва та супутня продукція",
+      "09": "Нафтопродукти, паливо, електроенергія та інші джерела енергії"
     };
     const statusNames = {
       'active.tendering':'Прийом пропозицій', 'active.auction':'Аукціон',
@@ -32,6 +63,18 @@ const byId = id => document.getElementById(id);
     const norm = value => String(value ?? '').trim().toLocaleLowerCase('uk');
     const categories = row => row.categories?.length ? row.categories : [row.cpv?.slice(0,2) || 'unknown'];
     const suppliers = row => row.suppliers?.length ? row.suppliers : (row.winner ? [row.winner] : []);
+    const winnerDetails = row => row.winnerDetails?.length
+      ? row.winnerDetails : suppliers(row).map(name => ({name}));
+    function typeName(row) {
+      const labels = (row.types || []).map(type => type.name).filter(Boolean);
+      if (labels.length) {
+        const unique = [...new Set(labels)];
+        const first = unique.slice(0, 2).join(' · ');
+        return unique.length > 2 ? first + ' · ще ' + (unique.length - 2) : first;
+      }
+      const fallback = categories(row).map(code => categoryNames[code]).filter(Boolean);
+      return fallback.join(' · ') || 'Не вказано';
+    }
     function monthOf(value) {
       if (!Number.isFinite(Date.parse(value))) return '';
       const parts = monthFormat.formatToParts(new Date(value));
@@ -43,11 +86,14 @@ const byId = id => document.getElementById(id);
     }
     function renderOptions() {
       const chosen = byId('category').value;
-      const codes = [...new Set(records.flatMap(categories))].sort();
+      const codes = [...new Set([...Object.keys(categoryNames), ...records.flatMap(categories)])].sort();
       byId('category').replaceChildren(new Option('Усі категорії', ''), ...codes.map(code =>
         new Option(code === 'unknown' ? 'Без коду ДК' : (categoryNames[code] ? code + ' · ' + categoryNames[code] : 'ДК ' + code), code)));
       byId('category').value = codes.includes(chosen) ? chosen : '';
-      for (const [id, list] of [['buyers', records.map(row => row.buyer)], ['suppliers', records.flatMap(suppliers)]]) {
+      for (const [id, list] of [
+        ['buyers', records.flatMap(row => [row.buyer, row.buyerEdrpou])],
+        ['suppliers', records.flatMap(row => winnerDetails(row).flatMap(winner => [winner.name, winner.edrpou]))]
+      ]) {
         const names = [...new Set(list.filter(Boolean))].sort((a,b) => a.localeCompare(b,'uk'));
         byId(id).replaceChildren(...names.map(name => new Option(name)));
       }
@@ -57,6 +103,17 @@ const byId = id => document.getElementById(id);
       cell.textContent = value ?? '';
       if (klass) cell.className = klass;
       return cell;
+    }
+    function appendOrganization(cell, organization) {
+      const entry = document.createElement('div');
+      entry.textContent = organization.name;
+      if (organization.edrpou) {
+        const code = document.createElement('span');
+        code.className = 'small';
+        code.textContent = 'ЄДРПОУ ' + organization.edrpou;
+        entry.append(code);
+      }
+      cell.append(entry);
     }
     function rowElement(record) {
       const row = document.createElement('tr');
@@ -71,14 +128,29 @@ const byId = id => document.getElementById(id);
       date.className = 'small';
       date.textContent = Number.isFinite(Date.parse(record.createdAt)) ? dayFormat.format(new Date(record.createdAt)) : '';
       idCell.append(link, date);
-      const title = addCell(row, record.title, 'title');
-      const detail = document.createElement('span');
-      detail.className = 'small';
-      detail.textContent = [record.cpv, record.description?.slice(0, 240)].filter(Boolean).join(' · ');
-      title.append(detail);
+      const type = addCell(row, typeName(record), 'title');
+      if (record.cpv) {
+        const code = document.createElement('span');
+        code.className = 'small';
+        code.textContent = 'ДК ' + record.cpv;
+        type.append(code);
+      }
       addCell(row, money(record.amount, record.currency), 'sum');
-      addCell(row, record.buyer);
-      addCell(row, suppliers(record).join(' · ') || 'Не визначено');
+      const totals = new Map();
+      for (const value of record.contractValues || []) {
+        totals.set(value.currency, (totals.get(value.currency) || 0) + value.amount);
+      }
+      const contract = addCell(row, totals.size
+        ? [...totals].map(([currency, amount]) => money(amount, currency)).join(' · ')
+        : (record.signedContractCount ? 'Немає суми' : '—'), 'sum');
+      if (totals.size && record.signedContractCount > record.contractValues.length) {
+        contract.title = 'Сума доступна лише для частини договорів';
+      }
+      appendOrganization(addCell(row), {name: record.buyer, edrpou: record.buyerEdrpou});
+      const winnerCell = addCell(row);
+      const winners = winnerDetails(record);
+      if (winners.length) winners.forEach(winner => appendOrganization(winnerCell, winner));
+      else winnerCell.textContent = 'Не визначено';
       addCell(row, statusNames[record.status] || record.status);
       return row;
     }
@@ -89,9 +161,9 @@ const byId = id => document.getElementById(id);
         && (!values.category || categories(row).includes(values.category))
         && (!values.minimum || (row.currency === 'UAH' && row.amount >= Number(values.minimum)))
         && (!values.maximum || (row.currency === 'UAH' && row.amount <= Number(values.maximum)))
-        && (!values.buyer || norm(row.buyer).includes(values.buyer))
-        && (!values.supplier || suppliers(row).some(name => norm(name).includes(values.supplier)))
-        && (!values.query || norm([row.tenderID, row.title, row.description].join(' ')).includes(values.query)));
+        && (!values.buyer || norm([row.buyer, row.buyerEdrpou].join(' ')).includes(values.buyer))
+        && (!values.supplier || winnerDetails(row).some(winner => norm([winner.name, winner.edrpou].join(' ')).includes(values.supplier)))
+        && (!values.query || norm([row.tenderID, row.title, typeName(row), row.cpv].join(' ')).includes(values.query)));
       byId('count').textContent = shown.length.toLocaleString('uk-UA');
       byId('total').textContent = money(shown.reduce((sum, row) => sum + (row.currency === 'UAH' ? Number(row.amount) : 0), 0));
       byId('monthLabel').textContent = values.month || 'З 01.12.2026';
@@ -103,7 +175,7 @@ const byId = id => document.getElementById(id);
         byId('resultText').textContent = snapshot?.collecting || !snapshot?.generatedAt ? 'Триває перший збір' : 'За фільтрами закупівель не знайдено';
         const row = document.createElement('tr');
         const cell = addCell(row, byId('resultText').textContent, 'empty');
-        cell.colSpan = 6;
+        cell.colSpan = 7;
         byId('rows').replaceChildren(row);
       }
       const totalCaption = byId('total').previousElementSibling;
