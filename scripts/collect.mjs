@@ -38,6 +38,19 @@ function classifications(t) {
   return [...entries].map(([code, name]) => ({code, name}));
 }
 
+function subjectItems(tender) {
+  const positions = new Map();
+  const items = [...(tender.items || []), ...(tender.lots || []).flatMap(lot => lot.items || [])];
+  for (const item of items) {
+    const name = (item.description || item.description_uk || item.description_en || '')
+      .replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+    const code = item.classification?.id || '';
+    positions.set(JSON.stringify([name, code]), {name, code});
+  }
+  return [...positions.values()];
+}
+
 function amountOf(t) {
   const direct = Number(t.value?.amount);
   if (Number.isFinite(direct) && direct > 0) return direct;
@@ -96,6 +109,7 @@ function normalize(t) {
     tenderID: id,
     title,
     types,
+    subjects: subjectItems(t),
     contractValues,
     signedContractCount: contracts.length,
     amount,
