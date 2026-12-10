@@ -208,10 +208,10 @@ const byId = id => document.getElementById(id);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'tender-documents-button';
-      button.textContent = contractOnly ? 'Документи договору' : 'Документи';
+      const label = contractOnly ? 'Документи договору' : 'Документи пропозиції';
+      button.textContent = winner ? label : 'Документи';
       button.setAttribute('aria-haspopup', 'dialog');
-      const label = contractOnly ? 'Документи договору' : 'Документи переможця';
-      button.setAttribute('aria-label', winner ? label + ': ' + winner.name : 'Документи закупівлі ' + record.tenderID);
+      button.setAttribute('aria-label', winner ? label + ' · ' + winner.name : 'Документи закупівлі ' + record.tenderID);
       button.addEventListener('click', () => window.procurementDocuments.open(record, button, winner, contractOnly));
       container.append(button);
     }
