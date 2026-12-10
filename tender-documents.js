@@ -88,9 +88,8 @@
     ]));
     const groups = new Map();
     const winnerGroups = new Map();
-    const {bids, bidsById, contracts, awards, awardSuppliers, confirmedContracts, matchesWinner}
+    const {bids, bidsById, contracts, awards, awardSuppliers, matchesWinner}
       = winnerContext(tender, selectedWinner);
-    const includedContracts = new Set();
     function add(target, group, file) {
       const doc = documentLink(file);
       if (!doc) return;
@@ -127,24 +126,18 @@
         const fileLot = file?.documentOf === 'lot' || lots.has(file?.relatedItem) ? file?.relatedItem : '';
         if (!award.lotID || !fileLot || fileLot === award.lotID) add(winnerGroups, group, file);
       }
-      for (const file of award.documents || []) add(winnerGroups, group, file);
-      if (award.id) {
-        for (const contract of contracts.filter(contract => contract.awardID === award.id)) {
-          includedContracts.add(contract);
-          for (const file of contract.documents || []) add(winnerGroups, group, file);
+      if (!selectedWinner) {
+        for (const file of award.documents || []) add(winnerGroups, group, file);
+        if (award.id) {
+          for (const contract of contracts.filter(contract => contract.awardID === award.id)) {
+            for (const file of contract.documents || []) add(winnerGroups, group, file);
+          }
         }
       }
     }
     for (const [index, contract] of contracts.entries()) {
       const title = 'Договір ' + (contract.contractID || index + 1);
       for (const file of contract.documents || []) add(groups, title, file);
-    }
-    if (matchesWinner) {
-      for (const contract of confirmedContracts) {
-        if (includedContracts.has(contract) || !(contract.suppliers || []).some(matchesWinner)) continue;
-        const title = contract.contractID ? 'Договір ' + contract.contractID : 'Договір';
-        for (const file of contract.documents || []) add(winnerGroups, title, file);
-      }
     }
     return {groups, winnerGroups};
   }
@@ -255,7 +248,7 @@
     dialog ||= buildDialog();
     opener = button;
     const current = ++request;
-    const heading = contractOnly ? 'Документи договору' : 'Документи переможця';
+    const heading = contractOnly ? 'Документи договору' : 'Документи пропозиції';
     dialog.querySelector('h2').textContent = winner
       ? heading + ' · ' + winner.name : 'Документи · ' + record.tenderID;
     dialog.querySelector('[data-tender-source]').href = 'https://prozorro.gov.ua/uk/tender/'
@@ -283,7 +276,8 @@
     }
     const {groups, winnerGroups} = groupDocuments(tender, winner);
     if (winner) {
-      status.textContent = winnerGroups.size ? '' : 'У Prozorro не знайдено публічних файлів для цього переможця.';
+      status.textContent = winnerGroups.size ? 'Джерело — «Протокол розкриття пропозицій» у Prozorro.'
+        : 'У протоколі розкриття пропозицій немає доступних файлів пропозиції цього переможця.';
       for (const [title, files] of winnerGroups) {
         const group = groupElement(title, files);
         group.open = true;
