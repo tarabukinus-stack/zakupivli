@@ -6,12 +6,13 @@ on:
     paths: ['scripts/collect.mjs']
   schedule:
     - cron: '17 4 * * *'
+    - cron: '37 */4 * * *'
   workflow_dispatch:
     inputs:
       start_date:
         description: 'Дата початку першого збору (YYYY-MM-DD)'
         required: true
-        default: '2026-12-01'
+        default: '2026-01-01'
 
 permissions:
   contents: write
@@ -37,6 +38,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: Зібрати й опублікувати закупівлі Prozorro
         env:
-          START_DATE: ${{ github.event.inputs.start_date || '2026-12-01' }}
+          START_DATE: ${{ github.event.inputs.start_date || '2026-01-01' }}
           PUBLISH_PROGRESS: '1'
+          SYNC_MODE: ${{ github.event.schedule == '17 4 * * *' && 'recent' || 'archive' }}
         run: node scripts/collect.mjs
