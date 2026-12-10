@@ -138,6 +138,8 @@ const byId = id => document.getElementById(id);
         if (/^\d{8}$/.test(id) && !/^(\d)\1{7}$/.test(id)) {
           const link = document.createElement('a');
           link.href = './risks/?edrpou=' + encodeURIComponent(id);
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
           link.className = 'winner-profile';
           link.textContent = 'Профіль';
           link.setAttribute('aria-label', 'Профіль: ' + organization.name);
