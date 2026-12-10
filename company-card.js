@@ -186,23 +186,31 @@
       .replace(/["«»]/g, '').replace(/\s+/g, ' ').trim();
   }
 
-  async function privateFopNumber(tenderId, name) {
+  async function findFopDetails(tenderId, name) {
     const tender = await getTender(tenderId);
-    if (!tender) return '';
+    const wanted = fopName(name);
+    if (!tender || !wanted) return null;
     // Reporting procedures display the registered supplier in the disclosure protocol.
     const organizations = tender.procurementMethodType === 'reporting'
       ? (tender.awards || []).filter(award => award.status === 'active').flatMap(award => award.suppliers || [])
       : (tender.bids || []).flatMap(bid => bid.tenderers || []);
-    const wanted = fopName(name);
-    const keys = new Set();
-    for (const organization of organizations) {
-      const identity = organization.identifier;
-      if (!identity || !['UA-IPN','UA-EDR'].includes(identity.scheme) || !wanted) continue;
-      if (![organization.name, identity.legalName].some(value => fopName(value) === wanted)) continue;
-      const number = String(identity.id || '');
-      if (/^\d{10}$/.test(number) && !/^(\d)\1{9}$/.test(number)) keys.add(number);
-    }
-    return keys.size === 1 ? [...keys][0] : '';
+    const matches = organizations.filter(organization =>
+      [organization?.name, organization?.identifier?.legalName].some(value => fopName(value) === wanted));
+    const verified = matches.filter(({identifier}) =>
+      ['UA-IPN', 'UA-EDR'].includes(identifier?.scheme) && /^\d{10}$/.test(String(identifier.id))
+      && !/^(\d)\1{9}$/.test(String(identifier.id)));
+    const numbers = new Set(verified.map(({identifier}) => String(identifier.id)));
+    if (numbers.size > 1) return null;
+    const candidates = verified.length ? verified : matches.length === 1 ? matches : [];
+    const addresses = new Set(candidates.map(({address}) => addressText(address ?? undefined)).filter(Boolean));
+    return {
+      number: numbers.values().next().value || '',
+      address: addresses.size === 1 ? addresses.values().next().value : ''
+    };
+  }
+
+  async function privateFopNumber(tenderId, name) {
+    return (await findFopDetails(tenderId, name))?.number || '';
   }
 
   const mask = number => number ? '••••••' + number.slice(-4) : '';
@@ -238,7 +246,7 @@
     dialog.querySelector('[data-field="code"]').previousElementSibling.textContent = 'ІПН (РНОКПП)';
     field('name', name);
     field('code', 'Завантажуємо…');
-    field('address', 'Перегляньте дані в Prozorro');
+    field('address', 'Завантажуємо…');
     field('director', 'Не застосовується до ФОП');
     field('founders', 'Не застосовується до ФОП');
     const sources = dialog.querySelector('[data-sources]');
@@ -252,8 +260,10 @@
       sources.append(link);
     }
     if (!dialog.open) dialog.showModal();
-    const number = await privateFopNumber(tenderId, name);
-    if (seq === request && dialog.open) field('code', mask(number) || 'Номер не підтверджено у відкритих даних');
+    const details = await findFopDetails(tenderId, name);
+    if (seq !== request || !dialog.open) return;
+    field('code', mask(details?.number) || 'Номер не підтверджено у відкритих даних');
+    field('address', details?.address ? details.address + ' (адреса в Prozorro)' : 'Адреса в Prozorro недоступна');
   }
 
   async function fopProfile(anchor, name, records) {
