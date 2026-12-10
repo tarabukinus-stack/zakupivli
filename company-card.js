@@ -135,6 +135,8 @@
     dialog ||= makeDialog();
     opener = button;
     const seq = ++request;
+    dialog.querySelector('#companyDialogTitle').textContent = 'Картка підприємства';
+    dialog.querySelector('[data-field="code"]').previousElementSibling.textContent = 'ЄДРПОУ';
     const fallback = seed[code] || {};
     field('name', fallback.name || companyName || '—');
     field('code', code);
@@ -177,12 +179,101 @@
     }
   }
 
+  function fopName(name) {
+    return String(name || '').normalize('NFKC').toLocaleLowerCase('uk')
+      .replace(/[’‘ʼ]/g, "'")
+      .replace(/^\s*(?:ф\s*\.?\s*о\s*\.?\s*п\.?|фізична\s+особа[\s\-–—]+підприємець)[\s:"«»'.–—-]*/iu, '')
+      .replace(/["«»]/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  async function privateFopNumber(tenderId, name) {
+    const tender = await getTender(tenderId);
+    if (!tender) return '';
+    const organizations = [
+      ...((tender.contracts || []).filter(c => ['active', 'terminated'].includes(c.status))),
+      ...((tender.awards || []).filter(a => a.status === 'active'))
+    ].flatMap(item => item.suppliers || []);
+    const wanted = fopName(name);
+    const keys = new Set();
+    for (const organization of organizations) {
+      const identity = organization.identifier;
+      if (!identity || !['UA-IPN','UA-EDR'].includes(identity.scheme) || !wanted) continue;
+      if (![organization.name, identity.legalName].some(value => fopName(value) === wanted)) continue;
+      const number = String(identity.id || '');
+      if (/^\d{10}$/.test(number) && !/^(\d)\1{9}$/.test(number)) keys.add(number);
+    }
+    return keys.size === 1 ? [...keys][0] : '';
+  }
+
+  const mask = number => number ? '••••••' + number.slice(-4) : '';
+
+  async function populateFopButton(button) {
+    const number = await privateFopNumber(button.dataset.tenderId, button.dataset.fopName);
+    if (button.isConnected) button.textContent = number ? 'ІПН ' + mask(number) : 'ІПН · джерело';
+  }
+
+  const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    for (const item of entries) {
+      if (!item.isIntersecting) continue;
+      observer.unobserve(item.target);
+      populateFopButton(item.target);
+    }
+  }) : null;
+
+  async function openFopCard(button) {
+    const {fopName: name, tenderId, tenderNumber} = button.dataset;
+    dialog ||= makeDialog();
+    opener = button;
+    const seq = ++request;
+    dialog.querySelector('#companyDialogTitle').textContent = 'Картка ФОП';
+    dialog.querySelector('[data-field="code"]').previousElementSibling.textContent = 'ІПН (РНОКПП)';
+    field('name', name);
+    field('code', 'Завантажуємо…');
+    field('address', 'Перегляньте дані в Prozorro');
+    field('director', 'Не застосовується до ФОП');
+    field('founders', 'Не застосовується до ФОП');
+    const sources = dialog.querySelector('[data-sources]');
+    sources.replaceChildren();
+    if (/^UA-\d{4}-\d{2}-\d{2}-\d+-[a-z]+$/i.test(tenderNumber || '')) {
+      const link = document.createElement('a');
+      link.href = 'https://prozorro.gov.ua/uk/tender/' + encodeURIComponent(tenderNumber);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Відкрити закупівлю в Prozorro';
+      sources.append(link);
+    }
+    if (!dialog.open) dialog.showModal();
+    const number = await privateFopNumber(tenderId, name);
+    if (seq === request && dialog.open) field('code', mask(number) || 'Номер не підтверджено у відкритих даних');
+  }
+
+  async function fopProfile(anchor, name, records) {
+    const number = await privateFopNumber(anchor.id, name);
+    const wanted = fopName(name);
+    const matches = records.filter(row => (row.winnerDetails || []).some(winner =>
+      !winner.edrpou && fopName(winner.name) === wanted));
+    const verified = [];
+    for (let i = 0; number && i < matches.length; i += 5) {
+      const batch = matches.slice(i, i + 5);
+      const numbers = await Promise.all(batch.map(row => {
+        const winner = row.winnerDetails.find(item => !item.edrpou && fopName(item.name) === wanted);
+        return privateFopNumber(row.id, winner.name);
+      }));
+      batch.forEach((row, j) => { if (numbers[j] === number) verified.push(row); });
+    }
+    return {masked:mask(number), rows:verified, verified:Boolean(number), candidates:matches.length};
+  }
+
   document.addEventListener('click', event => {
-    const button = event.target.closest('[data-company-code]');
-    if (button) openCard(button);
+    const button = event.target.closest('[data-company-code], [data-fop-name]');
+    if (!button) return;
+    if (button.dataset.fopName) openFopCard(button);
+    else openCard(button);
   });
 
   window.procurementCompanyInfo = {
+    fopProfile,
+    observeFopCode: button => observer ? observer.observe(button) : populateFopButton(button),
     buyerRegion: async row => (await getTender(row.id))?.procuringEntity?.address?.region || '',
     directors: async code => {
       if (!validCode(code)) return [];
