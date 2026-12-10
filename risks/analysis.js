@@ -96,10 +96,16 @@ function showMatches() {
   target.replaceChildren(...options.slice(0, 8).map(company => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = company.name;
+    button.setAttribute('aria-label', 'Профіль: ' + company.name + ', ЄДРПОУ ' + company.code);
+    const label = document.createElement('span');
+    label.textContent = company.name;
     const meta = document.createElement('small');
     meta.textContent = 'ЄДРПОУ ' + company.code + ' · закупівель: ' + company.rows.length;
-    button.append(meta);
+    label.append(meta);
+    const action = document.createElement('span');
+    action.className = 'profile-action';
+    action.textContent = 'Профіль';
+    button.append(label, action);
     button.addEventListener('click', () => {
       state.selected = company.code;
       byId('search').value = company.code;
@@ -217,6 +223,11 @@ async function main() {
       showMatches();
     });
     byId('more').addEventListener('click', () => {state.visible += 25; showRows();});
+    const requestedCode = new URLSearchParams(location.search).get('edrpou');
+    if (numericCode(requestedCode)) {
+      state.selected = requestedCode;
+      byId('search').value = requestedCode;
+    }
     await loadPeriod();
   } catch (error) {
     byId('coverage').textContent = 'Не вдалося отримати список місяців.';
