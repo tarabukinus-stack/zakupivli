@@ -139,7 +139,33 @@ function showRows() {
       date.textContent = day.format(new Date(row.createdAt));
       first.append(document.createElement('br'), date);
     }
-    line.insertCell().textContent = row.buyer || '—';
+    const buyer = line.insertCell();
+    buyer.textContent = row.buyer || '—';
+    if (numericCode(row.buyerEdrpou)) {
+      const code = document.createElement('button');
+      code.type = 'button';
+      code.className = 'company-code';
+      code.textContent = 'ЄДРПОУ ' + row.buyerEdrpou;
+      code.dataset.companyCode = row.buyerEdrpou;
+      code.dataset.companyName = row.buyer || '';
+      code.dataset.tenderId = row.id || '';
+      code.dataset.tenderNumber = row.tenderID || '';
+      buyer.append(document.createElement('br'), code);
+    }
+    const region = document.createElement('small');
+    region.className = 'buyer-details';
+    region.textContent = 'Регіон: завантажуємо…';
+    const director = document.createElement('small');
+    director.className = 'buyer-details';
+    director.textContent = 'Керівник: завантажуємо…';
+    buyer.append(region, director);
+    const companyInfo = window.procurementCompanyInfo;
+    Promise.resolve(companyInfo?.buyerRegion(row)).then(value => {
+      region.textContent = 'Регіон: ' + (value || 'відсутній у Prozorro');
+    }, () => { region.textContent = 'Регіон: не вдалося завантажити'; });
+    Promise.resolve(companyInfo?.directors(row.buyerEdrpou)).then(value => {
+      director.textContent = 'Керівник: ' + (value?.join(' · ') || 'немає у доступному записі ЄДР');
+    }, () => { director.textContent = 'Керівник: не вдалося завантажити'; });
     line.insertCell().textContent = row.subjects?.[0]?.name || row.title || '—';
     line.insertCell().textContent = amount === null ? '—' : currency.format(amount);
     return line;
