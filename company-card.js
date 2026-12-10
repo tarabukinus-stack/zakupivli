@@ -189,7 +189,10 @@
   async function privateFopNumber(tenderId, name) {
     const tender = await getTender(tenderId);
     if (!tender) return '';
-    const organizations = (tender.bids || []).flatMap(bid => bid.tenderers || []);
+    // Reporting procedures display the registered supplier in the disclosure protocol.
+    const organizations = tender.procurementMethodType === 'reporting'
+      ? (tender.awards || []).filter(award => award.status === 'active').flatMap(award => award.suppliers || [])
+      : (tender.bids || []).flatMap(bid => bid.tenderers || []);
     const wanted = fopName(name);
     const keys = new Set();
     for (const organization of organizations) {
