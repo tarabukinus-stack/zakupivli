@@ -164,6 +164,7 @@ const byId = id => document.getElementById(id);
         });
       }
       cell.append(entry);
+      return entry;
     }
     function appendWinnerProfile(cell, winner, multipleWinners, record) {
       const code = String(winner.edrpou || '');
@@ -202,6 +203,17 @@ const byId = id => document.getElementById(id);
       }
       return canCheckFop ? showFopProfile : null;
     }
+    function appendDocumentsButton(container, record, winner) {
+      if (!/^[a-f0-9]{32}$/i.test(record.id || '') || !window.procurementDocuments) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tender-documents-button';
+      button.textContent = 'Документи';
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.setAttribute('aria-label', winner ? 'Документи переможця: ' + winner.name : 'Документи закупівлі ' + record.tenderID);
+      button.addEventListener('click', () => window.procurementDocuments.open(record, button, winner));
+      container.append(button);
+    }
     function rowElement(record) {
       const row = document.createElement('tr');
       const idCell = addCell(row);
@@ -215,16 +227,7 @@ const byId = id => document.getElementById(id);
       date.className = 'small';
       date.textContent = Number.isFinite(Date.parse(record.createdAt)) ? dayFormat.format(new Date(record.createdAt)) : '';
       idCell.append(link, date);
-      if (/^[a-f0-9]{32}$/i.test(record.id || '') && window.procurementDocuments) {
-        const documents = document.createElement('button');
-        documents.type = 'button';
-        documents.className = 'tender-documents-button';
-        documents.textContent = 'Документи';
-        documents.setAttribute('aria-haspopup', 'dialog');
-        documents.setAttribute('aria-label', 'Документи закупівлі ' + record.tenderID);
-        documents.addEventListener('click', () => window.procurementDocuments.open(record, documents));
-        idCell.append(documents);
-      }
+      appendDocumentsButton(idCell, record);
       const type = addCell(row, typeName(record), 'title');
       const subjects = subjectLabels(record);
       if (subjects.length) type.title = subjects.join('\n');
@@ -254,7 +257,9 @@ const byId = id => document.getElementById(id);
       const profileCell = addCell(row);
       for (const winner of winners) {
         const enableFopProfile = appendWinnerProfile(profileCell, winner, winners.length > 1, record);
-        appendOrganization(winnerCell, winner, record, enableFopProfile);
+        const entry = appendOrganization(winnerCell, winner, record, enableFopProfile);
+        entry.classList.add('winner-entry');
+        appendDocumentsButton(entry, record, winner);
       }
       if (!winners.length) {
         winnerCell.textContent = 'Не визначено';
