@@ -303,6 +303,7 @@
   });
 
   window.procurementCompanyInfo = {
+    getTender,
     fopProfile,
     observeFopCode,
     lookupFopTaxNumbers,

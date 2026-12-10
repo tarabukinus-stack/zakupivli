@@ -215,6 +215,16 @@ const byId = id => document.getElementById(id);
       date.className = 'small';
       date.textContent = Number.isFinite(Date.parse(record.createdAt)) ? dayFormat.format(new Date(record.createdAt)) : '';
       idCell.append(link, date);
+      if (/^[a-f0-9]{32}$/i.test(record.id || '') && window.procurementDocuments) {
+        const documents = document.createElement('button');
+        documents.type = 'button';
+        documents.className = 'tender-documents-button';
+        documents.textContent = 'Документи';
+        documents.setAttribute('aria-haspopup', 'dialog');
+        documents.setAttribute('aria-label', 'Документи закупівлі ' + record.tenderID);
+        documents.addEventListener('click', () => window.procurementDocuments.open(record, documents));
+        idCell.append(documents);
+      }
       const type = addCell(row, typeName(record), 'title');
       const subjects = subjectLabels(record);
       if (subjects.length) type.title = subjects.join('\n');
