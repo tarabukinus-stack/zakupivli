@@ -1,0 +1,79 @@
+name: Оновлення оплат 007
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/collect-007.mjs
+      - .github/workflows/update-007-payments.yml
+  schedule:
+    - cron: '49 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: payments-007
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/collect-007.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payments-007
+          path: data/payments-007/*.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: payments-007
+          path: .payments-007-download
+      - name: Опублікувати лише файли оплат 007
+        shell: bash
+        run: |
+          shopt -s nullglob
+          mkdir -p data/payments-007
+          files=(.payments-007-download/*)
+          if [[ ${#files[@]} -eq 0 ]]; then exit 1; fi
+          for file in "${files[@]}"; do
+            name="${file##*/}"
+            if [[ ! -f $file || -L $file || ! $name =~ ^[0-9]{8}\.json$ ]]; then
+              printf 'Unexpected artifact entry: %s\n' "$file" >&2
+              exit 1
+            fi
+            cp -- "$file" "data/payments-007/$name"
+            git add -- "data/payments-007/$name"
+          done
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh 007 payment snapshots"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:refs/heads/main; then exit 0; fi
+            sleep 5
+          done
+          exit 1
