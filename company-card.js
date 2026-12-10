@@ -62,8 +62,8 @@
     });
   }
 
-  async function loadTender(id) {
-    const url = new URL('/api/2.5/tenders/' + id, 'https://public-api.prozorro.gov.ua');
+  async function loadPublicRecord(resource, id) {
+    const url = new URL('/api/2.5/' + resource + '/' + id, 'https://public-api.prozorro.gov.ua');
     try {
       const response = await fetch(url, {signal:AbortSignal.timeout(5000)});
       if (response.ok) return (await response.json()).data;
@@ -78,7 +78,7 @@
     while (tenderActive < 5 && tenderQueue.length) {
       const {id, resolve} = tenderQueue.shift();
       tenderActive++;
-      loadTender(id).then(resolve, () => {
+      loadPublicRecord('tenders', id).then(resolve, () => {
         tenderCache.delete(id);
         resolve(null);
       }).finally(() => { tenderActive--; runQueue(); });
@@ -304,6 +304,7 @@
 
   window.procurementCompanyInfo = {
     getTender,
+    getContract: id => /^[a-f0-9]{32}$/i.test(id || '') ? loadPublicRecord('contracts', id) : Promise.resolve(null),
     fopProfile,
     observeFopCode,
     lookupFopTaxNumbers,
