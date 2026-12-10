@@ -94,9 +94,12 @@ function showMatches() {
     return;
   }
   target.replaceChildren(...options.slice(0, 8).map(company => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('aria-label', 'Профіль: ' + company.name + ', ЄДРПОУ ' + company.code);
+    const link = document.createElement('a');
+    const params = new URLSearchParams({edrpou:company.code, period:byId('period').value});
+    link.href = '?' + params.toString();
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', 'Профіль: ' + company.name + ', ЄДРПОУ ' + company.code);
     const label = document.createElement('span');
     label.textContent = company.name;
     const meta = document.createElement('small');
@@ -105,14 +108,8 @@ function showMatches() {
     const action = document.createElement('span');
     action.className = 'profile-action';
     action.textContent = 'Профіль';
-    button.append(label, action);
-    button.addEventListener('click', () => {
-      state.selected = company.code;
-      byId('search').value = company.code;
-      byId('matches').replaceChildren();
-      showProfile();
-    });
-    return button;
+    link.append(label, action);
+    return link;
   }));
 }
 
@@ -223,7 +220,10 @@ async function main() {
       showMatches();
     });
     byId('more').addEventListener('click', () => {state.visible += 25; showRows();});
-    const requestedCode = new URLSearchParams(location.search).get('edrpou');
+    const params = new URLSearchParams(location.search);
+    const requestedPeriod = params.get('period');
+    if ([...dropdown.options].some(option => option.value === requestedPeriod)) dropdown.value = requestedPeriod;
+    const requestedCode = params.get('edrpou');
     if (numericCode(requestedCode)) {
       state.selected = requestedCode;
       byId('search').value = requestedCode;
