@@ -1,0 +1,12 @@
+.company-code{display:inline-block;height:auto;margin:3px 0;padding:0;border:0;background:none;color:#0057b7;font:600 12px/1.45 system-ui,sans-serif;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+button.company-code:hover{color:#003980;background:none}
+.company-dialog{box-sizing:border-box;max-width:min(480px,calc(100vw - 24px));width:100%;max-height:85vh;padding:19px;border:1px solid #c2d3ed;border-radius:14px;color:#132a43;background:#fff;box-shadow:0 18px 65px #0a224d40}
+.company-dialog::backdrop{background:#08183480}
+.company-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.company-dialog-head h2{margin:0;color:#0057b7;font-size:19px}
+.company-dialog-head button{width:32px;height:32px;padding:0;border:1px solid #d6e3f4;border-radius:7px;background:#eef5ff;color:#103765;font:24px/1 system-ui,sans-serif;cursor:pointer}
+.company-dialog-head button:hover{background:#e3eeff}
+.company-dialog dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 14px;margin:16px 0;font-size:13px}
+.company-dialog dt{color:#536981}.company-dialog dd{margin:0;overflow-wrap:anywhere}
+.company-sources{display:grid;gap:4px;font-size:12px}.company-sources a{color:#0057b7}
+.buyer-details{display:block;margin-top:4px;color:#536981;font-size:12px}
