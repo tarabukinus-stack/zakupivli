@@ -128,7 +128,9 @@
     panel.innerHTML = '<div class="company-dialog-head"><h2 id="tender-documents-heading"></h2>'
       + '<form method="dialog"><button type="submit" autofocus aria-label="Закрити">×</button></form></div>'
       + '<p class="tender-documents-status" role="status"></p><div data-document-groups></div>'
-      + '<p><a data-tender-source target="_blank" rel="noopener noreferrer">Відкрити закупівлю в Prozorro</a></p>';
+      + '<p><a data-tender-source target="_blank" rel="noopener noreferrer">Відкрити закупівлю в Prozorro</a></p>'
+      + '<div data-payment-reference hidden><p class="small" data-payment-filters></p>'
+      + '<p><a href="https://007.org.ua/search" target="_blank" rel="noopener noreferrer">Перевірити на 007.org.ua</a></p></div>';
     panel.addEventListener('click', event => { if (event.target === panel) panel.close(); });
     panel.addEventListener('close', () => {
       request++;
@@ -233,6 +235,7 @@
     const source = dialog.querySelector('[data-tender-source]');
     source.href = 'https://prozorro.gov.ua/uk/tender/' + encodeURIComponent(record.tenderID);
     source.textContent = 'Відкрити закупівлю в Prozorro';
+    dialog.querySelector('[data-payment-reference]').hidden = true;
     const status = dialog.querySelector('[role="status"]');
     const container = dialog.querySelector('[data-document-groups]');
     container.replaceChildren();
@@ -273,10 +276,12 @@
   const paymentSearch = 'https://spending.gov.ua/new/transactions';
   const spendingApi = 'https://api.spending.gov.ua/api/v2/api/transactions/';
   const calendarDay = 86400000;
+  const paymentYear = 2026;
 
-  function paymentWindows(from) {
-    const start = Date.parse(from + 'T00:00:00Z');
-    const end = Date.parse(paymentDate.format(new Date()) + 'T00:00:00Z');
+  function paymentWindows() {
+    const start = Date.UTC(paymentYear, 0, 1);
+    const yearEnd = Date.UTC(paymentYear, 11, 31);
+    const end = Math.min(yearEnd, Date.parse(paymentDate.format(new Date()) + 'T00:00:00Z'));
     const windows = [];
     for (let day = start; day <= end; day += 30 * calendarDay) {
       const last = Math.min(end, day + 29 * calendarDay);
@@ -367,7 +372,11 @@
     dialog.querySelector('h2').textContent = 'Оплати за договором · ' + winner.name;
     const source = dialog.querySelector('[data-tender-source]');
     source.href = paymentSearch;
-    source.textContent = 'Перевірити на Spending.gov.ua';
+    source.textContent = 'Джерело трансакцій: Spending.gov.ua';
+    const reference = dialog.querySelector('[data-payment-reference]');
+    const filters = reference.querySelector('[data-payment-filters]');
+    filters.textContent = 'Період пошуку — весь 2026 рік.';
+    reference.hidden = false;
     const status = dialog.querySelector('[role="status"]');
     const container = dialog.querySelector('[data-document-groups]');
     container.replaceChildren();
@@ -384,12 +393,6 @@
     const contractsById = new Map(contracts.filter(contract => /^[a-f0-9]{32}$/i.test(contract.id || ''))
       .map(contract => [contract.id.toLowerCase(), contract]));
     const payerCode = String(tender.procuringEntity?.identifier?.id || record.buyerEdrpou || '');
-    const from = contracts.map(contract => String(contract.dateSigned || record.createdAt || contract.date || '').slice(0, 10))
-      .filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort()[0];
-    if (!contractsById.size || !/^\d{8}$/.test(payerCode) || !from) {
-      status.textContent = 'Бракує даних про договір або код замовника. Перевірте трансакції на Spending.gov.ua.';
-      return;
-    }
     const companyCode = String(winner.edrpou || '');
     let recipientCode = /^\d{8}$/.test(companyCode) ? companyCode : '';
     if (!recipientCode && !companyCode) {
@@ -399,12 +402,19 @@
       } catch {}
     }
     if (!stillOpen()) return;
+    filters.textContent = 'Для пошуку на 007: 01.01.2026–31.12.2026. Платник — '
+      + (payerCode || record.buyer || 'код відсутній') + ', одержувач — ' + (recipientCode || winner.name) + '.';
+    if (!contractsById.size || !/^\d{8}$/.test(payerCode)) {
+      status.textContent = 'Бракує даних про договір або код замовника. Перевірте трансакції на Spending.gov.ua.';
+      return;
+    }
     const checkMaskedRecipients = !companyCode || recipientCode.length === 10;
     if (!recipientCode && !checkMaskedRecipients) {
       status.textContent = 'Код отримувача відсутній. Перевірте трансакції на Spending.gov.ua.';
       return;
     }
-    const windows = paymentWindows(from).reverse();
+
+    const windows = paymentWindows().reverse();
     const payments = new Map();
     let failed = 0;
 
@@ -444,8 +454,7 @@
     if (candidates.length) container.append(paymentGroup('Можливі збіги', candidates, false));
     if (failed) status.textContent = 'Spending.gov.ua не повернув дані за частину або весь період. Перевірка неповна.';
     else if (!sorted.length) status.textContent = 'Оплат у відкритих даних не знайдено.';
-    else status.textContent = 'Період пошуку: з ' + from.split('-').reverse().join('.') + '.'
-      + (checkMaskedRecipients ? ' Записи з прихованим кодом отримувача звірено за ID договору.' : '');
+    else status.textContent = checkMaskedRecipients ? 'Записи з прихованим кодом отримувача звірено за ID договору.' : '';
   }
 
   window.procurementDocuments = {open, openPayments};
