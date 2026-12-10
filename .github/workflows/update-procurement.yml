@@ -1,0 +1,46 @@
+name: Оновлення закупівель
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: 'Дата початку першого збору (YYYY-MM-DD)'
+        required: true
+        default: '2026-12-01'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: procurement-update
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Отримати файли сайту
+        uses: actions/checkout@v4
+      - name: Установити Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Зібрати й оновити дані Prozorro
+        env:
+          START_DATE: ${{ github.event.inputs.start_date || '2026-12-01' }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: node scripts/collect.mjs
+      - name: Зберегти оновлену таблицю в репозиторій
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/tenders.json
+          if git diff --cached --quiet; then
+            echo "Нових змін немає"
+          else
+            git commit -m "Оновити дані закупівель Prozorro"
+            git push
+          fi
