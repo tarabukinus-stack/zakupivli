@@ -124,7 +124,7 @@ const byId = id => document.getElementById(id);
       if (klass) cell.className = klass;
       return cell;
     }
-    function appendOrganization(cell, organization) {
+    function appendOrganization(cell, organization, showProfile = false) {
       const entry = document.createElement('div');
       entry.textContent = organization.name;
       if (organization.edrpou) {
@@ -132,6 +132,25 @@ const byId = id => document.getElementById(id);
         code.className = 'small';
         code.textContent = 'ЄДРПОУ ' + organization.edrpou;
         entry.append(code);
+      }
+      if (showProfile) {
+        const id = String(organization.edrpou || '');
+        if (/^\d{8}$/.test(id) && !/^(\d)\1{7}$/.test(id)) {
+          const link = document.createElement('a');
+          link.href = './risks/?edrpou=' + encodeURIComponent(id);
+          link.className = 'winner-profile';
+          link.textContent = 'Профіль';
+          link.setAttribute('aria-label', 'Профіль: ' + organization.name);
+          entry.append(link);
+        } else {
+          const unavailable = document.createElement('button');
+          unavailable.type = 'button';
+          unavailable.disabled = true;
+          unavailable.className = 'winner-profile';
+          unavailable.textContent = 'Профіль';
+          unavailable.title = 'У Prozorro відсутній код ЄДРПОУ підприємства';
+          entry.append(unavailable);
+        }
       }
       cell.append(entry);
     }
@@ -174,7 +193,7 @@ const byId = id => document.getElementById(id);
       appendOrganization(addCell(row), {name: record.buyer, edrpou: record.buyerEdrpou});
       const winnerCell = addCell(row);
       const winners = winnerDetails(record);
-      if (winners.length) winners.forEach(winner => appendOrganization(winnerCell, winner));
+      if (winners.length) winners.forEach(winner => appendOrganization(winnerCell, winner, true));
       else winnerCell.textContent = 'Не визначено';
       addCell(row, statusNames[record.status] || record.status);
       return row;
