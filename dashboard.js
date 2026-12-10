@@ -124,14 +124,22 @@ const byId = id => document.getElementById(id);
       if (klass) cell.className = klass;
       return cell;
     }
-    function appendOrganization(cell, organization, showProfile = false) {
+    function appendOrganization(cell, organization, showProfile = false, record) {
       const entry = document.createElement('div');
       entry.textContent = organization.name;
       if (organization.edrpou) {
-        const code = document.createElement('span');
-        code.className = 'small';
+        const isCompany = /^\d{8}$/.test(organization.edrpou) && !/^(\d)\1{7}$/.test(organization.edrpou);
+        const code = document.createElement(isCompany ? 'button' : 'span');
+        code.className = isCompany ? 'company-code' : 'small';
         code.textContent = 'ЄДРПОУ ' + organization.edrpou;
-        entry.append(code);
+        if (isCompany) {
+          code.type = 'button';
+          code.dataset.companyCode = organization.edrpou;
+          code.dataset.companyName = organization.name || '';
+          code.dataset.tenderId = record?.id || '';
+          code.dataset.tenderNumber = record?.tenderID || '';
+        }
+        entry.append(document.createElement('br'), code);
       }
       if (showProfile) {
         const id = String(organization.edrpou || '');
@@ -192,10 +200,10 @@ const byId = id => document.getElementById(id);
       if (totals.size && record.signedContractCount > record.contractValues.length) {
         contract.title = 'Сума доступна лише для частини договорів';
       }
-      appendOrganization(addCell(row), {name: record.buyer, edrpou: record.buyerEdrpou});
+      appendOrganization(addCell(row), {name: record.buyer, edrpou: record.buyerEdrpou}, false, record);
       const winnerCell = addCell(row);
       const winners = winnerDetails(record);
-      if (winners.length) winners.forEach(winner => appendOrganization(winnerCell, winner, true));
+      if (winners.length) winners.forEach(winner => appendOrganization(winnerCell, winner, true, record));
       else winnerCell.textContent = 'Не визначено';
       addCell(row, statusNames[record.status] || record.status);
       return row;
