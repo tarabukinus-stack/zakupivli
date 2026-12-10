@@ -124,6 +124,7 @@ const byId = id => document.getElementById(id);
       if (klass) cell.className = klass;
       return cell;
     }
+    const isFop = name => /^\s*(?:ф\s*\.?\s*о\s*\.?\s*п\.?(?=\s|["«.-])|фізична\s+особа[\s\-–—]+підприємець)/iu.test(name || '');
     function appendOrganization(cell, organization, record) {
       const entry = document.createElement('div');
       entry.textContent = organization.name;
@@ -141,17 +142,31 @@ const byId = id => document.getElementById(id);
         }
         entry.append(document.createElement('br'), code);
       }
+      if (!organization.edrpou && isFop(organization.name) && record) {
+        const code = document.createElement('button');
+        code.type = 'button';
+        code.className = 'company-code';
+        code.textContent = 'ІПН · джерело';
+        code.dataset.fopName = organization.name;
+        code.dataset.tenderId = record.id;
+        code.dataset.tenderNumber = record.tenderID;
+        entry.append(document.createElement('br'), code);
+        window.procurementCompanyInfo?.observeFopCode(code);
+      }
       cell.append(entry);
     }
-    function appendWinnerProfile(cell, winner, multipleWinners) {
+    function appendWinnerProfile(cell, winner, multipleWinners, record) {
       const code = String(winner.edrpou || '');
       const hasProfile = /^\d{8}$/.test(code) && !/^(\d)\1{7}$/.test(code);
-      const action = document.createElement(hasProfile ? 'a' : 'button');
+      const fop = !hasProfile && !code && isFop(winner.name) && record?.id;
+      const action = document.createElement(hasProfile || fop ? 'a' : 'button');
       action.className = 'winner-profile';
       action.textContent = hasProfile && multipleWinners ? 'Профіль · ' + code : 'Профіль';
       action.setAttribute('aria-label', 'Профіль: ' + winner.name);
-      if (hasProfile) {
-        action.href = './risks/?edrpou=' + encodeURIComponent(code);
+      if (hasProfile || fop) {
+        const params = hasProfile ? new URLSearchParams({edrpou:code})
+          : new URLSearchParams({fop:record.id, name:winner.name});
+        action.href = './risks/?' + params.toString();
         action.target = '_blank';
         action.rel = 'noopener noreferrer';
       } else {
@@ -205,7 +220,7 @@ const byId = id => document.getElementById(id);
       winners.forEach(winner => appendOrganization(winnerCell, winner, record));
       if (!winners.length) winnerCell.textContent = 'Не визначено';
       const profileCell = addCell(row);
-      winners.forEach(winner => appendWinnerProfile(profileCell, winner, winners.length > 1));
+      winners.forEach(winner => appendWinnerProfile(profileCell, winner, winners.length > 1, record));
       if (!winners.length) profileCell.textContent = '—';
       addCell(row, statusNames[record.status] || record.status);
       return row;
