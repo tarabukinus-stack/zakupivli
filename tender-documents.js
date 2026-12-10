@@ -130,7 +130,7 @@
       + '<p class="tender-documents-status" role="status"></p><div data-document-groups></div>'
       + '<p><a data-tender-source target="_blank" rel="noopener noreferrer">Відкрити закупівлю в Prozorro</a></p>'
       + '<div data-payment-reference hidden><p class="small" data-payment-filters></p>'
-      + '<p><a href="https://007.org.ua/search" target="_blank" rel="noopener noreferrer">Перевірити на 007.org.ua</a></p></div>';
+      + '<p><a data-007-search href="https://007.org.ua/search" target="_blank" rel="noopener noreferrer">Відкрити пошук 007.org.ua</a></p></div>';
     panel.addEventListener('click', event => { if (event.target === panel) panel.close(); });
     panel.addEventListener('close', () => {
       request++;
@@ -277,6 +277,20 @@
   const spendingApi = 'https://api.spending.gov.ua/api/v2/api/transactions/';
   const calendarDay = 86400000;
   const paymentYear = 2026;
+  const search007 = 'https://007.org.ua/search';
+
+  function yearlySearch007(payerCode, recipientCode) {
+    if (!/^\d{8}$/.test(payerCode) || !/^\d{8}(?:\d{2})?$/.test(recipientCode)) return null;
+    const url = new URL(search007);
+    url.hash = new URLSearchParams({
+      edrpou:payerCode,
+      trans_filter:JSON.stringify({partner:recipientCode}),
+      date_from:paymentYear + '-01-01',
+      date_to:paymentYear + '-12-31',
+      find:'1'
+    }).toString();
+    return url.href;
+  }
 
   function paymentWindows() {
     const start = Date.UTC(paymentYear, 0, 1);
@@ -375,7 +389,10 @@
     source.textContent = 'Джерело трансакцій: Spending.gov.ua';
     const reference = dialog.querySelector('[data-payment-reference]');
     const filters = reference.querySelector('[data-payment-filters]');
-    filters.textContent = 'Період пошуку — весь 2026 рік.';
+    const alternative = reference.querySelector('[data-007-search]');
+    alternative.href = search007;
+    alternative.textContent = 'Відкрити пошук 007.org.ua';
+    filters.textContent = 'Період пошуку — весь ' + paymentYear + ' рік.';
     reference.hidden = false;
     const status = dialog.querySelector('[role="status"]');
     const container = dialog.querySelector('[data-document-groups]');
@@ -402,8 +419,13 @@
       } catch {}
     }
     if (!stillOpen()) return;
-    filters.textContent = 'Для пошуку на 007: 01.01.2026–31.12.2026. Платник — '
-      + (payerCode || record.buyer || 'код відсутній') + ', одержувач — ' + (recipientCode || winner.name) + '.';
+    const yearlyLink = yearlySearch007(payerCode, recipientCode);
+    if (yearlyLink) {
+      alternative.href = yearlyLink;
+      alternative.textContent = 'Запустити пошук у 007 за ' + paymentYear + ' рік';
+    }
+    filters.textContent = '01.01.' + paymentYear + '–31.12.' + paymentYear + ' · Платник — '
+      + (payerCode || record.buyer || 'код відсутній') + ' · Одержувач — ' + (recipientCode || winner.name);
     if (!contractsById.size || !/^\d{8}$/.test(payerCode)) {
       status.textContent = 'Бракує даних про договір або код замовника. Перевірте трансакції на Spending.gov.ua.';
       return;
