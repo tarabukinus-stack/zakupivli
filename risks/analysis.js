@@ -1,7 +1,7 @@
 'use strict';
 
 const byId = id => document.getElementById(id);
-const numericCode = value => /^\d{8}$/.test(String(value || ''));
+const numericCode = value => /^\d{8}$/.test(String(value || '')) && !/^(\d)\1{7}$/.test(String(value));
 const normalize = value => String(value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('uk');
 const currency = new Intl.NumberFormat('uk-UA', {style:'currency', currency:'UAH'});
 const percent = new Intl.NumberFormat('uk-UA', {style:'percent', maximumFractionDigits:1});
