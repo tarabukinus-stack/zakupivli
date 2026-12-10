@@ -67,7 +67,7 @@
       ...awards.filter(award => award.status === 'active').flatMap(awardSuppliers),
       ...confirmedContracts.flatMap(contract => contract.suppliers || [])
     ]);
-    return {bids, bidsById, contracts, awards, awardSuppliers, confirmedContracts, matchesWinner};
+    return {bidsById, contracts, awards, awardSuppliers, confirmedContracts, matchesWinner};
   }
 
   function contractsForWinner(tender, winner) {
@@ -82,64 +82,43 @@
     });
   }
 
-  function groupDocuments(tender, selectedWinner) {
-    const lots = new Map((tender.lots || []).map((lot, index) => [
+  function lotTitles(tender) {
+    return new Map((tender.lots || []).map((lot, index) => [
       lot.id, 'Лот ' + (index + 1) + (lot.title ? ' · ' + lot.title : '')
     ]));
+  }
+
+  function addDocument(groups, title, file) {
+    const doc = documentLink(file);
+    if (!doc) return;
+    if (!groups.has(title)) groups.set(title, new Map());
+    groups.get(title).set(JSON.stringify([doc.url, doc.title, doc.date]), doc);
+  }
+
+  function tenderDocumentation(tender) {
     const groups = new Map();
-    const winnerGroups = new Map();
-    const {bids, bidsById, contracts, awards, awardSuppliers, matchesWinner}
-      = winnerContext(tender, selectedWinner);
-    function add(target, group, file) {
-      const doc = documentLink(file);
-      if (!doc) return;
-      if (!target.has(group)) target.set(group, new Map());
-      target.get(group).set(JSON.stringify([doc.url, doc.title, doc.date]), doc);
-    }
-
+    const lots = lotTitles(tender);
     for (const file of tender.documents || []) {
-      add(groups, lots.get(file?.relatedItem) || 'Документи закупівлі', file);
+      if (file?.documentOf && !['tender', 'lot', 'item'].includes(file.documentOf)) continue;
+      addDocument(groups, lots.get(file?.relatedItem) || 'Документи замовника', file);
     }
-    for (const [index, bid] of bids.entries()) {
-      const name = (bid.tenderers || []).map(org => org.name || org.identifier?.legalName).filter(Boolean).join(', ')
-        || 'Учасник ' + (index + 1);
-      const files = bidDocuments(bid);
-      const bidLots = [...new Set((bid.lotValues || []).map(value => value.relatedLot).filter(id => lots.has(id)))];
-      for (const file of files) {
-        const lot = lots.get(file?.relatedItem) || (bidLots.length === 1 ? lots.get(bidLots[0]) : '');
-        add(groups, lot ? lot + ' / ' + name : 'Пропозиція · ' + name, file);
-      }
-    }
+    return groups;
+  }
 
-    for (const [index, award] of awards.entries()) {
+  function winnerProposalDocuments(tender, winner) {
+    const groups = new Map();
+    const lots = lotTitles(tender);
+    const {bidsById, awards, awardSuppliers, matchesWinner} = winnerContext(tender, winner);
+    for (const award of awards) {
+      if (award.status !== 'active' || !awardSuppliers(award).some(matchesWinner)) continue;
+      const title = lots.get(award.lotID) || winner.name;
       const bid = bidsById.get(award.bid_id);
-      const organizations = awardSuppliers(award);
-      const supplier = organizations.map(org => org.name || org.identifier?.legalName).filter(Boolean).join(', ');
-      const title = 'Рішення ' + (index + 1) + (supplier ? ' · ' + supplier : '');
-      const lot = lots.get(award.lotID);
-      for (const file of award.documents || []) add(groups, lot ? lot + ' / ' + title : title, file);
-      if (award.status !== 'active' || (matchesWinner && !organizations.some(matchesWinner))) continue;
-
-      const winner = supplier || 'Переможець ' + (index + 1);
-      const group = lot ? lot + ' / ' + winner : winner;
       for (const file of bidDocuments(bid)) {
         const fileLot = file?.documentOf === 'lot' || lots.has(file?.relatedItem) ? file?.relatedItem : '';
-        if (!award.lotID || !fileLot || fileLot === award.lotID) add(winnerGroups, group, file);
-      }
-      if (!selectedWinner) {
-        for (const file of award.documents || []) add(winnerGroups, group, file);
-        if (award.id) {
-          for (const contract of contracts.filter(contract => contract.awardID === award.id)) {
-            for (const file of contract.documents || []) add(winnerGroups, group, file);
-          }
-        }
+        if (!award.lotID || !fileLot || fileLot === award.lotID) addDocument(groups, title, file);
       }
     }
-    for (const [index, contract] of contracts.entries()) {
-      const title = 'Договір ' + (contract.contractID || index + 1);
-      for (const file of contract.documents || []) add(groups, title, file);
-    }
-    return {groups, winnerGroups};
+    return groups;
   }
 
   function buildDialog() {
@@ -250,7 +229,7 @@
     const current = ++request;
     const heading = contractOnly ? 'Документи договору' : 'Документи пропозиції';
     dialog.querySelector('h2').textContent = winner
-      ? heading + ' · ' + winner.name : 'Документи · ' + record.tenderID;
+      ? heading + ' · ' + winner.name : 'Тендерна документація · ' + record.tenderID;
     dialog.querySelector('[data-tender-source]').href = 'https://prozorro.gov.ua/uk/tender/'
       + encodeURIComponent(record.tenderID);
     const status = dialog.querySelector('[role="status"]');
@@ -274,36 +253,19 @@
       await showContractDocuments(tender, winner, current, status, container);
       return;
     }
-    const {groups, winnerGroups} = groupDocuments(tender, winner);
-    if (winner) {
-      status.textContent = winnerGroups.size ? 'Джерело — «Протокол розкриття пропозицій» у Prozorro.'
-        : 'У протоколі розкриття пропозицій немає доступних файлів пропозиції цього переможця.';
-      for (const [title, files] of winnerGroups) {
-        const group = groupElement(title, files);
-        group.open = true;
-        container.append(group);
-      }
-      return;
-    }
+    const groups = winner ? winnerProposalDocuments(tender, winner) : tenderDocumentation(tender);
     if (!groups.size) {
-      status.textContent = 'У відповіді Prozorro немає доступних публічних файлів.';
+      status.textContent = winner
+        ? 'У протоколі розкриття пропозицій немає доступних файлів пропозиції цього переможця.'
+        : 'У розділі «Тендерна документація» немає доступних публічних файлів.';
       return;
     }
-    status.textContent = '';
-    if (winnerGroups.size) {
-      const section = document.createElement('section');
-      const heading = document.createElement('h3');
-      heading.textContent = 'Документи переможця';
-      section.append(heading);
-      for (const [title, files] of winnerGroups) {
-        const group = groupElement(title, files);
-        group.open = true;
-        section.append(group);
-      }
-      container.append(section);
+    status.textContent = winner ? 'Джерело — «Протокол розкриття пропозицій» у Prozorro.' : '';
+    for (const [title, files] of groups) {
+      const group = groupElement(title, files);
+      group.open = true;
+      container.append(group);
     }
-    for (const [title, files] of groups) container.append(groupElement(title, files));
-    if (!winnerGroups.size) container.firstElementChild.open = true;
   }
 
   window.procurementDocuments = {open};
