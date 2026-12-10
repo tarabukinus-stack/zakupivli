@@ -1,0 +1,36 @@
+name: Оновлення даних ЄДР
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/import-registry.py']
+  schedule:
+    - cron: '25 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: organization-registry
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Зіставити ЄДР з кодами закупівель
+        run: python3 scripts/import-registry.py
+      - name: Опублікувати картки
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/companies.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update public company records"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
