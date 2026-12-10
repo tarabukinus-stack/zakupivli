@@ -6,14 +6,18 @@ const FILE = path.resolve('data/tenders.json');
 const MIN_AMOUNT = 1_000_000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function getJson(url, attempts = 5) {
+async function getJson(url) {
+  const attempts = 5;
   for (let n = 0; n < attempts; n++) {
     try {
-      const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'ZaporizhzhiaProcurementMonitor/1.0' } });
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(25_000),
+        headers: { accept: 'application/json', 'user-agent': 'ZaporizhzhiaProcurementMonitor/1.0' }
+      });
       if (res.ok) return await res.json();
-      if (![429, 500, 502, 503, 504].includes(res.status)) throw new Error(`HTTP ${res.status} ${url}`);
+      throw Object.assign(new Error(`HTTP ${res.status} ${url}`), { status: res.status });
     } catch (error) {
-      if (n === attempts - 1) throw error;
+      if (n === attempts - 1 || (error.status && error.status < 500 && error.status !== 429)) throw error;
     }
     await sleep(800 * (n + 1));
   }
@@ -39,12 +43,16 @@ function amountOf(t) {
   return lots.reduce((sum, n) => sum + n, 0);
 }
 
-function normalize(t) {
-  const buyer = t.procuringEntity || {};
+function isZaporizhzhia(buyer = {}) {
   const address = buyer.address || {};
   const regionText = [address.region, address.locality, address.streetAddress, buyer.name].filter(Boolean).join(' ');
   const region = `${regionText} ${address.region_en || ''}`.toLocaleLowerCase('uk');
-  if (!/(запоріз|запорож|zaporizh|ua23)/i.test(region)) return null;
+  return /(запоріз|запорож|zaporizh|ua23)/i.test(region);
+}
+
+function normalize(t) {
+  const buyer = t.procuringEntity || {};
+  if (!isZaporizhzhia(buyer)) return null;
 
   const title = t.title || t.title_en || 'Без назви';
   const description = (t.description || t.description_en || '').replace(/\s+/g, ' ').trim();
@@ -97,19 +105,38 @@ const cutoff = daysBack ? now - daysBack * 86400_000 : Date.parse(`${from}T00:00
 if (!Number.isFinite(cutoff)) throw new Error(`Некоректна дата START_DATE: ${from}`);
 
 console.log(`Читаю Prozorro feed з ${new Date(cutoff).toISOString()}; режим: ${daysBack ? 'щоденне оновлення' : 'початкове завантаження'}`);
-let pageUrl = `${API}/tenders?limit=1000&descending=1&opt_fields=public_modified,dateCreated,dateModified,tenderPeriod,status,tenderID,procuringEntity,procurementMethodType`;
+const feedUrl = new URL(`${API}/tenders`);
+feedUrl.search = new URLSearchParams({
+  limit: '500',
+  descending: '1',
+  opt_fields: 'public_modified,procuringEntity'
+});
+let pageUrl = feedUrl.href;
+const cursors = new Set();
+const existingIds = new Set((existing.records || []).map(row => row.id));
 const candidates = new Set();
 let pages = 0;
 let stop = false;
 while (pageUrl && !stop) {
   const page = await getJson(pageUrl);
+  if (!Array.isArray(page.data)) throw new Error('Некоректна відповідь Prozorro feed');
+  if (page.data.length === 0) break;
   pages++;
-  for (const item of page.data || []) {
+  for (const item of page.data) {
     const modified = Number(item.public_modified) * 1000 || Date.parse(item.dateModified || '');
     if (modified && modified < cutoff) { stop = true; break; }
-    if (item.id) candidates.add(item.id);
+    const buyer = item.procuringEntity;
+    const hasRegion = Boolean(buyer?.address?.region || buyer?.address?.region_en);
+    if (item.id && (!hasRegion || existingIds.has(item.id) || isZaporizhzhia(buyer))) {
+      candidates.add(item.id);
+    }
   }
-  pageUrl = stop ? null : (page.next_page?.uri || (page.next_page?.path ? new URL(page.next_page.path, API).href : null));
+  if (stop) break;
+  const offset = page.next_page?.offset;
+  if (!offset || cursors.has(offset)) throw new Error('Prozorro feed не повернув новий курсор');
+  cursors.add(offset);
+  feedUrl.searchParams.set('offset', offset);
+  pageUrl = feedUrl.href;
   if (pages % 10 === 0) console.log(`Сторінок feed: ${pages}; тендерів до перевірки: ${candidates.size}`);
   await sleep(70);
 }
