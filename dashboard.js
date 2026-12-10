@@ -357,7 +357,7 @@ const byId = id => document.getElementById(id);
       }
       const month = byId('month');
       month.replaceChildren(new Option('За весь період', 'all'), ...options.reverse());
-      month.value = current;
+      month.value = 'all';
     }
 
     async function fetchData(file) {
