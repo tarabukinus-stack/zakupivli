@@ -171,6 +171,8 @@ const byId = id => document.getElementById(id);
       const hasProfile = /^\d{8}$/.test(code) && !/^(\d)\1{7}$/.test(code);
       const canCheckFop = !code && /^[a-f0-9]{32}$/i.test(record?.id || '') && Boolean(winner.name);
       const item = document.createElement('div');
+      const profile = document.createElement('div');
+      item.append(profile);
       cell.append(item);
       const label = hasProfile && multipleWinners ? 'Профіль · ' + code : 'Профіль';
       const ariaLabel = 'Профіль: ' + winner.name;
@@ -182,10 +184,10 @@ const byId = id => document.getElementById(id);
         link.href = './risks/?' + params.toString();
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        item.replaceChildren(link);
+        profile.replaceChildren(link);
       }
       const showFopProfile = () => {
-        if (item.firstElementChild?.tagName !== 'A') {
+        if (profile.firstElementChild?.tagName !== 'A') {
           showLink(new URLSearchParams({fop:record.id, name:winner.name}));
         }
       };
@@ -199,7 +201,17 @@ const byId = id => document.getElementById(id);
         action.type = 'button';
         action.disabled = true;
         action.title = 'Ідентифікатор переможця не підтверджено';
-        item.append(action);
+        profile.append(action);
+      }
+      if (/^[a-f0-9]{32}$/i.test(record?.id || '') && window.procurementDocuments?.openPayments) {
+        const payments = document.createElement('button');
+        payments.type = 'button';
+        payments.className = 'tender-documents-button';
+        payments.textContent = 'Оплати за договором';
+        payments.setAttribute('aria-haspopup', 'dialog');
+        payments.setAttribute('aria-label', 'Оплати за договором · ' + winner.name);
+        payments.addEventListener('click', () => window.procurementDocuments.openPayments(record, payments, winner));
+        item.append(payments);
       }
       return canCheckFop ? showFopProfile : null;
     }
