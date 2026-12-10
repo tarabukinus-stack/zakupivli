@@ -65,7 +65,15 @@ const byId = id => document.getElementById(id);
     const suppliers = row => row.suppliers?.length ? row.suppliers : (row.winner ? [row.winner] : []);
     const winnerDetails = row => row.winnerDetails?.length
       ? row.winnerDetails : suppliers(row).map(name => ({name}));
+    function subjectLabels(row) {
+      return [...new Set((row.subjects || []).map(item => item.name).filter(Boolean))];
+    }
     function typeName(row) {
+      const subjects = subjectLabels(row);
+      if (subjects.length) {
+        const short = subjects.slice(0, 2).map(name => name.length > 160 ? name.slice(0, 159).trimEnd() + '…' : name);
+        return short.join(' · ') + (subjects.length > 2 ? ' · ще ' + (subjects.length - 2) : '');
+      }
       const labels = (row.types || []).map(type => type.name).filter(Boolean);
       if (labels.length) {
         const unique = [...new Set(labels)];
@@ -139,10 +147,15 @@ const byId = id => document.getElementById(id);
       date.textContent = Number.isFinite(Date.parse(record.createdAt)) ? dayFormat.format(new Date(record.createdAt)) : '';
       idCell.append(link, date);
       const type = addCell(row, typeName(record), 'title');
-      if (record.cpv) {
+      const subjects = subjectLabels(record);
+      if (subjects.length) type.title = subjects.join('\n');
+      const codes = [...new Set((record.subjects || []).map(item => item.code).filter(Boolean))];
+      if (!codes.length && record.cpv) codes.push(record.cpv);
+      if (codes.length) {
         const code = document.createElement('span');
         code.className = 'small';
-        code.textContent = 'ДК ' + record.cpv;
+        code.textContent = 'ДК ' + codes.slice(0, 2).join(' · ') + (codes.length > 2 ? ' · ще ' + (codes.length - 2) : '');
+        code.title = codes.join(', ');
         type.append(code);
       }
       addCell(row, money(record.amount, record.currency), 'sum');
@@ -174,7 +187,7 @@ const byId = id => document.getElementById(id);
         && (!values.maximum || (row.currency === 'UAH' && row.amount <= Number(values.maximum)))
         && (!values.buyer || norm([row.buyer, row.buyerEdrpou].join(' ')).includes(values.buyer))
         && (!values.supplier || winnerDetails(row).some(winner => norm([winner.name, winner.edrpou].join(' ')).includes(values.supplier)))
-        && (!values.query || norm([row.tenderID, row.title, typeName(row), row.cpv].join(' ')).includes(values.query)));
+        && (!values.query || norm([row.tenderID, row.title, typeName(row), ...subjectLabels(row), row.cpv].join(' ')).includes(values.query)));
       byId('count').textContent = shown.length.toLocaleString('uk-UA');
       byId('total').textContent = money(shown.reduce((sum, row) => sum + (row.currency === 'UAH' ? Number(row.amount) : 0), 0));
       byId('monthLabel').textContent = values.month || 'З 01.12.2026';
