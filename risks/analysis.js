@@ -82,7 +82,7 @@ function summarize(entries) {
 function matchingCompanies() {
   const query = normalize(byId('search').value);
   return [...state.companies.values()]
-    .filter(c => !query || c.code.includes(query) || normalize(c.name).includes(query))
+    .filter(c => !c.fop && (!query || c.code.includes(query) || normalize(c.name).includes(query)))
     .sort((a,b) => b.rows.length - a.rows.length || a.name.localeCompare(b.name, 'uk'));
 }
 
@@ -179,13 +179,14 @@ function showProfile() {
   if (!company) return;
   const p = summarize(company.rows);
   byId('name').textContent = company.name;
-  byId('code').textContent = 'ЄДРПОУ ' + company.code;
+  byId('code').textContent = company.fop ? ('ФОП · ІПН ' + (company.masked || 'не підтверджено у відкритих даних')) : 'ЄДРПОУ ' + company.code;
   byId('metrics').replaceChildren(
     metric(company.rows.length, 'Закупівель із цим переможцем'),
     metric(p.leader ? percent.format(p.share) : '—', 'Частка найбільшого замовника'),
     metric(p.countedAmounts ? currency.format(p.total) : '—', 'Сума договорів · закупівель: ' + p.countedAmounts)
   );
-  if (p.knownBuyers < 3) byId('signalText').textContent = 'Замало даних для оцінки. Потрібні щонайменше три закупівлі з відомим замовником.';
+  if (company.fop && !company.verified) byId('signalText').textContent = 'Номер ФОП не підтверджено. Показано лише закупівлю, з якої відкрито профіль.';
+  else if (p.knownBuyers < 3) byId('signalText').textContent = 'Замало даних для оцінки. Потрібні щонайменше три закупівлі з відомим замовником.';
   else if (p.share >= 0.7) byId('signalText').textContent = 'Концентрація від 70%: ' + p.leader.count + ' із ' + p.knownBuyers + ' закупівель припадають на одного замовника.';
   else byId('signalText').textContent = 'У цій вибірці частка найбільшого замовника нижча за 70%.';
   byId('bar').style.width = (100 * p.share) + '%';
@@ -216,6 +217,21 @@ async function loadPeriod() {
       for (const result of batch) for (const row of result.records || []) records.push(row);
     }
     state.companies = buildCompanies(records);
+    if (state.fop) {
+      const normalizeName = value => normalize(value).replace(/["«»]/g, '');
+      const anchor = records.find(row => row.id === state.fop.id && (row.winnerDetails || []).some(
+        winner => !winner.edrpou && normalizeName(winner.name) === normalizeName(state.fop.name)));
+      const profile = anchor && await window.procurementCompanyInfo?.fopProfile(anchor, state.fop.name, records);
+      if (request !== state.request) return;
+      if (profile) {
+        const selectedRows = profile.verified ? profile.rows : [anchor];
+        state.companies.set('selected-fop', {
+          code:'', name:state.fop.name, fop:true, masked:profile.masked, verified:profile.verified,
+          rows:selectedRows.map(row => ({row, amount:attributableAmount(row)}))
+        });
+        state.selected = 'selected-fop';
+      }
+    }
     const dates = records.map(row => Date.parse(row.createdAt)).filter(Number.isFinite).sort((a,b) => a-b);
     const dateRange = dates.length ? day.format(dates[0]) + ' – ' + day.format(dates.at(-1)) + ' · ' : '';
     const incomplete = state.catalog.collecting || state.catalog.archiveComplete === false;
@@ -223,6 +239,7 @@ async function loadPeriod() {
       + (incomplete ? ' · архів ще поповнюється' : '');
     byId('search').disabled = false;
     if (state.companies.has(state.selected)) showProfile();
+    else if (state.fop) byId('matches').textContent = 'Закупівля, з якої відкрито профіль ФОП, поза вибраним періодом.';
     else showMatches();
   } catch (error) {
     if (request !== state.request) return;
@@ -242,6 +259,7 @@ async function main() {
     dropdown.addEventListener('change', loadPeriod);
     byId('search').addEventListener('input', () => {
       state.selected = '';
+      state.fop = null;
       byId('profile').hidden = true;
       showMatches();
     });
@@ -249,6 +267,12 @@ async function main() {
     const params = new URLSearchParams(location.search);
     const requestedPeriod = params.get('period');
     if ([...dropdown.options].some(option => option.value === requestedPeriod)) dropdown.value = requestedPeriod;
+    const fopId = params.get('fop');
+    const fopName = params.get('name');
+    if (/^[a-f0-9]{32}$/i.test(fopId || '') && fopName && fopName.length <= 400) {
+      state.fop = {id:fopId, name:fopName};
+      byId('search').value = fopName;
+    }
     const requestedCode = params.get('edrpou');
     if (numericCode(requestedCode)) {
       state.selected = requestedCode;
