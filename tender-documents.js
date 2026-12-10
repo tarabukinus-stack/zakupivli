@@ -30,7 +30,30 @@
     ];
   }
 
-  function groupDocuments(tender) {
+  function normalizedName(value) {
+    return String(value || '').normalize('NFKC').toLocaleLowerCase('uk')
+      .replace(/[’‘ʼ]/g, "'").replace(/\s+/g, ' ').trim();
+  }
+
+  function supplierCode(organization) {
+    const identifier = organization.identifier;
+    return ['UA-EDR', 'UA-IPN'].includes(identifier?.scheme) ? String(identifier.id || '') : '';
+  }
+
+  function winnerMatcher(winner, suppliers) {
+    const code = String(winner.edrpou || '');
+    if (code) return organization => supplierCode(organization) === code;
+    const name = normalizedName(winner.name);
+    const named = organization => Boolean(name) && [organization.name, organization.identifier?.legalName]
+      .some(value => normalizedName(value) === name);
+    const codes = new Set(suppliers.filter(named).map(supplierCode).filter(Boolean));
+    if (codes.size > 1) return () => false;
+    const uniqueCode = codes.values().next().value;
+    return organization => uniqueCode && supplierCode(organization)
+      ? supplierCode(organization) === uniqueCode : named(organization);
+  }
+
+  function groupDocuments(tender, selectedWinner) {
     const lots = new Map((tender.lots || []).map((lot, index) => [
       lot.id, 'Лот ' + (index + 1) + (lot.title ? ' · ' + lot.title : '')
     ]));
@@ -40,6 +63,16 @@
     const bidsById = new Map(bids.filter(bid => bid.id).map(bid => [bid.id, bid]));
     const contracts = tender.contracts || [];
     const awards = tender.awards || [];
+    const awardSuppliers = award => award.suppliers?.length
+      ? award.suppliers : bidsById.get(award.bid_id)?.tenderers || [];
+    const confirmedContracts = contracts.filter(contract =>
+      ['active', 'terminated'].includes(contract.status)
+      || (contract.dateSigned && !['pending', 'cancelled', 'unsuccessful'].includes(contract.status)));
+    const matchesWinner = selectedWinner && winnerMatcher(selectedWinner, [
+      ...awards.filter(award => award.status === 'active').flatMap(awardSuppliers),
+      ...confirmedContracts.flatMap(contract => contract.suppliers || [])
+    ]);
+    const includedContracts = new Set();
     function add(target, group, file) {
       const doc = documentLink(file);
       if (!doc) return;
@@ -63,12 +96,12 @@
 
     for (const [index, award] of awards.entries()) {
       const bid = bidsById.get(award.bid_id);
-      const organizations = award.suppliers?.length ? award.suppliers : bid?.tenderers || [];
+      const organizations = awardSuppliers(award);
       const supplier = organizations.map(org => org.name || org.identifier?.legalName).filter(Boolean).join(', ');
       const title = 'Рішення ' + (index + 1) + (supplier ? ' · ' + supplier : '');
       const lot = lots.get(award.lotID);
       for (const file of award.documents || []) add(groups, lot ? lot + ' / ' + title : title, file);
-      if (award.status !== 'active') continue;
+      if (award.status !== 'active' || (matchesWinner && !organizations.some(matchesWinner))) continue;
 
       const winner = supplier || 'Переможець ' + (index + 1);
       const group = lot ? lot + ' / ' + winner : winner;
@@ -79,6 +112,7 @@
       for (const file of award.documents || []) add(winnerGroups, group, file);
       if (award.id) {
         for (const contract of contracts.filter(contract => contract.awardID === award.id)) {
+          includedContracts.add(contract);
           for (const file of contract.documents || []) add(winnerGroups, group, file);
         }
       }
@@ -86,6 +120,13 @@
     for (const [index, contract] of contracts.entries()) {
       const title = 'Договір ' + (contract.contractID || index + 1);
       for (const file of contract.documents || []) add(groups, title, file);
+    }
+    if (matchesWinner) {
+      for (const contract of confirmedContracts) {
+        if (includedContracts.has(contract) || !(contract.suppliers || []).some(matchesWinner)) continue;
+        const title = contract.contractID ? 'Договір ' + contract.contractID : 'Договір';
+        for (const file of contract.documents || []) add(winnerGroups, title, file);
+      }
     }
     return {groups, winnerGroups};
   }
@@ -132,11 +173,12 @@
     return details;
   }
 
-  async function open(record, button) {
+  async function open(record, button, winner) {
     dialog ||= buildDialog();
     opener = button;
     const current = ++request;
-    dialog.querySelector('h2').textContent = 'Документи · ' + record.tenderID;
+    dialog.querySelector('h2').textContent = winner
+      ? 'Документи переможця · ' + winner.name : 'Документи · ' + record.tenderID;
     dialog.querySelector('[data-tender-source]').href = 'https://prozorro.gov.ua/uk/tender/'
       + encodeURIComponent(record.tenderID);
     const status = dialog.querySelector('[role="status"]');
@@ -155,7 +197,16 @@
       status.textContent = 'Не вдалося завантажити перелік. Відкрийте закупівлю в Prozorro.';
       return;
     }
-    const {groups, winnerGroups} = groupDocuments(tender);
+    const {groups, winnerGroups} = groupDocuments(tender, winner);
+    if (winner) {
+      status.textContent = winnerGroups.size ? '' : 'У Prozorro не знайдено публічних файлів для цього переможця.';
+      for (const [title, files] of winnerGroups) {
+        const group = groupElement(title, files);
+        group.open = true;
+        container.append(group);
+      }
+      return;
+    }
     if (!groups.size) {
       status.textContent = 'У відповіді Prozorro немає доступних публічних файлів.';
       return;
