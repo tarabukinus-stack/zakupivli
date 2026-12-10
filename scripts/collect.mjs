@@ -24,17 +24,18 @@ async function getJson(url) {
   }
 }
 
-function cpvCodes(t) {
-  const codes = [];
+function classifications(t) {
+  const entries = new Map();
   const walk = value => {
     if (!value || typeof value !== 'object') return;
-    if (value.classification?.id) codes.push(String(value.classification.id));
-    if (value.additionalClassifications) for (const item of value.additionalClassifications) if (item.id) codes.push(String(item.id));
+    for (const code of [value.classification, ...(value.additionalClassifications || [])]) {
+      if (code && /^\d{8}-\d$/.test(code.id || '')) entries.set(code.id, code.description || '');
+    }
     for (const child of value.items || []) walk(child);
     for (const lot of value.lots || []) walk(lot);
   };
   walk(t);
-  return codes;
+  return [...entries].map(([code, name]) => ({code, name}));
 }
 
 function amountOf(t) {
@@ -51,20 +52,41 @@ function isZaporizhzhia(buyer = {}) {
   return /(запоріз|запорож|zaporizh|ua23)/i.test(region);
 }
 
+function edrpou(organization) {
+  const { scheme, id } = organization.identifier || {};
+  return scheme === 'UA-EDR' && /^\d{8}$/.test(String(id)) ? String(id) : '';
+}
+
 function normalize(t) {
   const buyer = t.procuringEntity || {};
   if (!isZaporizhzhia(buyer)) return null;
 
   const title = t.title || t.title_en || 'Без назви';
-  const description = (t.description || t.description_en || '').replace(/\s+/g, ' ').trim();
-  const codes = [...new Set(cpvCodes(t))];
+  const types = classifications(t);
+  const codes = types.map(item => item.code);
   const cpv = codes[0] || '';
   const amount = amountOf(t);
-  const contracts = (t.contracts || []).filter(c => ['active', 'terminated'].includes(c.status));
+  const contracts = (t.contracts || []).filter(contract =>
+    ['active', 'terminated'].includes(contract.status)
+    || (contract.dateSigned && !['pending', 'cancelled', 'unsuccessful'].includes(contract.status)));
+  const contractValues = [];
+  for (const contract of contracts) {
+    const value = contract.value;
+    if (value?.amount != null && Number.isFinite(Number(value.amount))) {
+      contractValues.push({amount: Number(value.amount), currency: value.currency || t.value?.currency || 'UAH'});
+    }
+  }
   const awards = (t.awards || []).filter(a => a.status === 'active');
-  const suppliers = [...new Set([...contracts, ...awards].flatMap(x =>
-    (x.suppliers || []).map(supplier => supplier.name).filter(Boolean)
-  ))];
+  const winners = new Map();
+  for (const organization of [...contracts, ...awards].flatMap(item => item.suppliers || [])) {
+    if (!organization.name) continue;
+    const code = edrpou(organization);
+    const key = code || organization.name.toLocaleLowerCase('uk');
+    if (!winners.has(key)) winners.set(key, {name: organization.name, edrpou: code});
+  }
+  const winnerDetails = [...winners.values()].filter(winner =>
+    winner.edrpou || ![...winners.values()].some(other => other.edrpou && other.name === winner.name));
+  const suppliers = winnerDetails.map(winner => winner.name);
   const id = t.tenderID || t.id || '';
   const published = t.dateCreated || t.tenderPeriod?.startDate || id.match(/^UA-(\d{4}-\d{2}-\d{2})-/)?.[1];
   if (!published || Date.parse(published) < MIN_PUBLISHED) return null;
@@ -73,10 +95,14 @@ function normalize(t) {
     id: t.id,
     tenderID: id,
     title,
-    description,
+    types,
+    contractValues,
+    signedContractCount: contracts.length,
     amount,
     currency: t.value?.currency || t.lots?.[0]?.value?.currency || 'UAH',
     buyer: buyer.name || 'Не вказано',
+    buyerEdrpou: edrpou(buyer),
+    winnerDetails,
     winner: suppliers.join(', '),
     suppliers,
     status: t.status || 'unknown',
@@ -92,7 +118,20 @@ function normalize(t) {
 
 async function detail(id) {
   const body = await getJson(`${API}/tenders/${encodeURIComponent(id)}`);
-  return body.data;
+  const tender = body.data;
+  if (!tender || !isZaporizhzhia(tender.procuringEntity)) return tender;
+
+  const contracts = tender.contracts || [];
+  for (const contract of contracts) {
+    if (!contract.id || !['active', 'terminated'].includes(contract.status) || contract.value?.amount != null) continue;
+    try {
+      const response = await getJson(`${API}/contracts/${encodeURIComponent(contract.id)}`);
+      if (response.data?.value) contract.value = response.data.value;
+    } catch (error) {
+      if (error.status !== 404 && error.status !== 403) throw error;
+    }
+  }
+  return tender;
 }
 
 const existing = JSON.parse(await fs.readFile(FILE, 'utf8'));
