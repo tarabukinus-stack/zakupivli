@@ -124,7 +124,7 @@ const byId = id => document.getElementById(id);
       if (klass) cell.className = klass;
       return cell;
     }
-    function appendOrganization(cell, organization, showProfile = false, record) {
+    function appendOrganization(cell, organization, record) {
       const entry = document.createElement('div');
       entry.textContent = organization.name;
       if (organization.edrpou) {
@@ -141,28 +141,27 @@ const byId = id => document.getElementById(id);
         }
         entry.append(document.createElement('br'), code);
       }
-      if (showProfile) {
-        const id = String(organization.edrpou || '');
-        if (/^\d{8}$/.test(id) && !/^(\d)\1{7}$/.test(id)) {
-          const link = document.createElement('a');
-          link.href = './risks/?edrpou=' + encodeURIComponent(id);
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          link.className = 'winner-profile';
-          link.textContent = 'Профіль';
-          link.setAttribute('aria-label', 'Профіль: ' + organization.name);
-          entry.append(link);
-        } else {
-          const unavailable = document.createElement('button');
-          unavailable.type = 'button';
-          unavailable.disabled = true;
-          unavailable.className = 'winner-profile';
-          unavailable.textContent = 'Профіль';
-          unavailable.title = 'У Prozorro відсутній код ЄДРПОУ підприємства';
-          entry.append(unavailable);
-        }
-      }
       cell.append(entry);
+    }
+    function appendWinnerProfile(cell, winner, multipleWinners) {
+      const code = String(winner.edrpou || '');
+      const hasProfile = /^\d{8}$/.test(code) && !/^(\d)\1{7}$/.test(code);
+      const action = document.createElement(hasProfile ? 'a' : 'button');
+      action.className = 'winner-profile';
+      action.textContent = hasProfile && multipleWinners ? 'Профіль · ' + code : 'Профіль';
+      action.setAttribute('aria-label', 'Профіль: ' + winner.name);
+      if (hasProfile) {
+        action.href = './risks/?edrpou=' + encodeURIComponent(code);
+        action.target = '_blank';
+        action.rel = 'noopener noreferrer';
+      } else {
+        action.type = 'button';
+        action.disabled = true;
+        action.title = 'У Prozorro відсутній код ЄДРПОУ підприємства';
+      }
+      const item = document.createElement('div');
+      item.append(action);
+      cell.append(item);
     }
     function rowElement(record) {
       const row = document.createElement('tr');
@@ -200,11 +199,14 @@ const byId = id => document.getElementById(id);
       if (totals.size && record.signedContractCount > record.contractValues.length) {
         contract.title = 'Сума доступна лише для частини договорів';
       }
-      appendOrganization(addCell(row), {name: record.buyer, edrpou: record.buyerEdrpou}, false, record);
+      appendOrganization(addCell(row), {name: record.buyer, edrpou: record.buyerEdrpou}, record);
       const winnerCell = addCell(row);
       const winners = winnerDetails(record);
-      if (winners.length) winners.forEach(winner => appendOrganization(winnerCell, winner, true, record));
-      else winnerCell.textContent = 'Не визначено';
+      winners.forEach(winner => appendOrganization(winnerCell, winner, record));
+      if (!winners.length) winnerCell.textContent = 'Не визначено';
+      const profileCell = addCell(row);
+      winners.forEach(winner => appendWinnerProfile(profileCell, winner, winners.length > 1));
+      if (!winners.length) profileCell.textContent = '—';
       addCell(row, statusNames[record.status] || record.status);
       return row;
     }
@@ -228,7 +230,7 @@ const byId = id => document.getElementById(id);
         byId('resultText').textContent = !loadedMonth ? 'Завантаження закупівель…' : (!records.length && (snapshot?.collecting || !snapshot?.generatedAt) ? (loadedMonth === 'all' ? 'Дані за весь період ще завантажуються' : 'Дані за цей місяць ще завантажуються') : 'За фільтрами закупівель не знайдено');
         const row = document.createElement('tr');
         const cell = addCell(row, byId('resultText').textContent, 'empty');
-        cell.colSpan = 7;
+        cell.colSpan = 8;
         byId('rows').replaceChildren(row);
       }
       const totalCaption = byId('total').previousElementSibling;
