@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const API = 'https://public-api.prozorro.gov.ua/api/2.5';
 const FILE = path.resolve('data/tenders.json');
-const MIN_AMOUNT = 1_000_000;
+const MIN_PUBLISHED = Date.parse('2026-12-01T00:00:00+02:00');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function getJson(url) {
@@ -56,20 +57,17 @@ function normalize(t) {
 
   const title = t.title || t.title_en || 'Без назви';
   const description = (t.description || t.description_en || '').replace(/\s+/g, ' ').trim();
-  const codes = cpvCodes(t);
-  const allText = `${title} ${description} ${codes.join(' ')}`.toLocaleLowerCase('uk');
-  const construction = codes.some(c => c.startsWith('45')) || /будівництв|капітальн.{0,10}ремонт|реконструкц|поточн.{0,10}ремонт|construction/i.test(allText);
-  const equipment = codes.some(c => /^(30|31|32|33|34|38|42|43|48)/.test(c)) || /обладнан|устаткуван|технік|машин|генератор|насос|трансформатор|комп'ютер|комп’ютер|медичн.{0,12}(апарат|обладнан)|equipment/i.test(allText);
-  if (!construction && !equipment) return null;
-
+  const codes = [...new Set(cpvCodes(t))];
+  const cpv = codes[0] || '';
   const amount = amountOf(t);
-  if (amount < MIN_AMOUNT) return null;
-  const award = (t.awards || []).find(a => ['active', 'contracting'].includes(a.status) && a.suppliers?.length)
-    || (t.awards || []).find(a => a.suppliers?.length);
-  const contractSupplier = (t.contracts || []).find(c => c.status === 'active' && c.suppliers?.length)?.suppliers;
-  const winner = (award?.suppliers || contractSupplier || []).map(s => s.name).filter(Boolean).join(', ');
+  const contracts = (t.contracts || []).filter(c => ['active', 'terminated'].includes(c.status));
+  const awards = (t.awards || []).filter(a => a.status === 'active');
+  const suppliers = [...new Set([...contracts, ...awards].flatMap(x =>
+    (x.suppliers || []).map(supplier => supplier.name).filter(Boolean)
+  ))];
   const id = t.tenderID || t.id || '';
-  const cpv = codes.find(c => c.startsWith('45')) || codes[0] || '';
+  const published = t.dateCreated || t.tenderPeriod?.startDate || id.match(/^UA-(\d{4}-\d{2}-\d{2})-/)?.[1];
+  if (!published || Date.parse(published) < MIN_PUBLISHED) return null;
 
   return {
     id: t.id,
@@ -79,11 +77,12 @@ function normalize(t) {
     amount,
     currency: t.value?.currency || t.lots?.[0]?.value?.currency || 'UAH',
     buyer: buyer.name || 'Не вказано',
-    winner: winner || '',
+    winner: suppliers.join(', '),
+    suppliers,
     status: t.status || 'unknown',
-    category: construction ? 'construction' : 'equipment',
+    categories: [...new Set(codes.filter(code => /^\d{8}-\d$/.test(code)).map(code => code.slice(0, 2)))],
     cpv,
-    createdAt: t.dateCreated || null,
+    createdAt: published,
     periodStart: t.tenderPeriod?.startDate || null,
     periodEnd: t.tenderPeriod?.endDate || null,
     modifiedAt: t.dateModified || null,
@@ -97,72 +96,104 @@ async function detail(id) {
 }
 
 const existing = JSON.parse(await fs.readFile(FILE, 'utf8'));
-const event = process.env.GITHUB_EVENT_NAME || '';
-const now = Date.now();
-const daysBack = event === 'schedule' ? 3 : 0;
+const rows = new Map((existing.records || []).map(row => [row.id, row]));
+const scanStarted = new Date().toISOString();
 const from = process.env.START_DATE || '2026-12-01';
-const cutoff = daysBack ? now - daysBack * 86400_000 : Date.parse(`${from}T00:00:00Z`);
-if (!Number.isFinite(cutoff)) throw new Error(`Некоректна дата START_DATE: ${from}`);
+const fromDate = Date.parse(`${from}T00:00:00+02:00`);
+if (!Number.isFinite(fromDate)) throw new Error(`Некоректна дата START_DATE: ${from}`);
+const lastComplete = Date.parse(existing.lastCompleteAt || '');
+const cutoff = process.env.GITHUB_EVENT_NAME === 'schedule' && Number.isFinite(lastComplete)
+  ? Math.max(MIN_PUBLISHED, lastComplete - 86_400_000)
+  : Math.max(MIN_PUBLISHED, fromDate);
 
-console.log(`Читаю Prozorro feed з ${new Date(cutoff).toISOString()}; режим: ${daysBack ? 'щоденне оновлення' : 'початкове завантаження'}`);
+function git(...args) {
+  execFileSync('git', args, { stdio: 'inherit' });
+}
+
+async function save(complete) {
+  const records = [...rows.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const snapshot = {
+    generatedAt: new Date().toISOString(),
+    lastCompleteAt: complete ? scanStarted : existing.lastCompleteAt || null,
+    collecting: !complete,
+    source: 'Prozorro public API',
+    records
+  };
+  await fs.writeFile(FILE, JSON.stringify(snapshot, null, 2) + '\n');
+  if (process.env.PUBLISH_PROGRESS === '1') {
+    git('add', 'data/tenders.json');
+    git('commit', '-m', complete ? 'Complete procurement refresh' : 'Publish collected procurements');
+    git('pull', '--rebase', 'origin', 'main');
+    git('push', 'origin', 'HEAD:main');
+  }
+  console.log(`Збережено записів: ${records.length}; збір завершено: ${complete}`);
+}
+
 const feedUrl = new URL(`${API}/tenders`);
 feedUrl.search = new URLSearchParams({
-  limit: '500',
+  limit: '1000',
   descending: '1',
-  opt_fields: 'public_modified,procuringEntity'
+  opt_fields: 'public_modified,procuringEntity,tenderID'
 });
-let pageUrl = feedUrl.href;
 const cursors = new Set();
-const existingIds = new Set((existing.records || []).map(row => row.id));
-const candidates = new Set();
+const seen = new Set();
 let pages = 0;
-let stop = false;
-while (pageUrl && !stop) {
-  const page = await getJson(pageUrl);
+let changed = false;
+let failures = 0;
+let lastSaved = 0;
+
+console.log(`Початок перегляду змін: ${new Date(cutoff).toISOString()}`);
+for (;;) {
+  const page = await getJson(feedUrl.href);
   if (!Array.isArray(page.data)) throw new Error('Некоректна відповідь Prozorro feed');
   if (page.data.length === 0) break;
   pages++;
+  let stop = false;
+  const batch = [];
   for (const item of page.data) {
     const modified = Number(item.public_modified) * 1000 || Date.parse(item.dateModified || '');
     if (modified && modified < cutoff) { stop = true; break; }
+    if (!item.id || seen.has(item.id)) continue;
     const buyer = item.procuringEntity;
-    const hasRegion = Boolean(buyer?.address?.region || buyer?.address?.region_en);
-    if (item.id && (!hasRegion || existingIds.has(item.id) || isZaporizhzhia(buyer))) {
-      candidates.add(item.id);
-    }
+    const tenderDay = item.tenderID?.match(/^UA-(\d{4}-\d{2}-\d{2})-/)?.[1];
+    if (!rows.has(item.id) && tenderDay && tenderDay < '2026-12-01') continue;
+    if (!rows.has(item.id) && (buyer?.address?.region || buyer?.address?.region_en) && !isZaporizhzhia(buyer)) continue;
+    seen.add(item.id);
+    batch.push(item.id);
   }
+  for (let offset = 0; offset < batch.length; offset += 16) {
+    const ids = batch.slice(offset, offset + 16);
+    const results = await Promise.allSettled(ids.map(detail));
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i];
+      if (result.status === 'rejected') {
+        if (result.reason?.status !== 404) failures++;
+        console.warn(`Не вдалося отримати ${ids[i]}: ${result.reason?.message}`);
+        continue;
+      }
+      if (!result.value) { failures++; continue; }
+      const row = normalize(result.value);
+      if (row) { rows.set(ids[i], row); changed = true; }
+      else if (rows.delete(ids[i])) changed = true;
+    }
+    await sleep(180);
+  }
+  if (changed && (lastSaved === 0 || Date.now() - lastSaved >= 300_000)) {
+    await save(false);
+    changed = false;
+    lastSaved = Date.now();
+  }
+  if (pages % 10 === 0) console.log(`Сторінок: ${pages}; перевірено карток: ${seen.size}; у таблиці: ${rows.size}`);
   if (stop) break;
-  const offset = page.next_page?.offset;
-  if (!offset || cursors.has(offset)) throw new Error('Prozorro feed не повернув новий курсор');
-  cursors.add(offset);
-  feedUrl.searchParams.set('offset', offset);
-  pageUrl = feedUrl.href;
-  if (pages % 10 === 0) console.log(`Сторінок feed: ${pages}; тендерів до перевірки: ${candidates.size}`);
+  const cursor = page.next_page?.offset;
+  if (!cursor || cursors.has(cursor)) throw new Error('Prozorro feed не повернув новий курсор');
+  cursors.add(cursor);
+  feedUrl.searchParams.set('offset', cursor);
   await sleep(70);
 }
 
-const ids = [...candidates];
-console.log(`Знайдено ${ids.length} змінених записів; завантажую деталі.`);
-const fresh = new Map();
-let completed = 0;
-for (let i = 0; i < ids.length; i += 8) {
-  const batch = ids.slice(i, i + 8);
-  const results = await Promise.allSettled(batch.map(detail));
-  for (let j = 0; j < results.length; j++) {
-    const result = results[j];
-    if (result.status === 'fulfilled') {
-      const row = normalize(result.value);
-      if (row) fresh.set(row.id, row);
-    } else console.warn(`Не вдалося отримати ${batch[j]}: ${result.reason?.message || result.reason}`);
-  }
-  completed += batch.length;
-  if (completed % 200 < 8 || completed === ids.length) console.log(`Деталі: ${Math.min(completed, ids.length)}/${ids.length}`);
-  await sleep(120);
+if (failures) {
+  if (changed) await save(false);
+  throw new Error(`Не вдалося отримати карток: ${failures}. Наступний запуск повторить цей період.`);
 }
-
-const merged = new Map((existing.records || []).map(row => [row.id, row]));
-for (const [id, row] of fresh) merged.set(id, row);
-const records = [...merged.values()].sort((a, b) => Date.parse(b.createdAt || b.periodStart || 0) - Date.parse(a.createdAt || a.periodStart || 0));
-await fs.mkdir(path.dirname(FILE), { recursive: true });
-await fs.writeFile(FILE, JSON.stringify({ generatedAt: new Date().toISOString(), source: 'Prozorro public API', records }, null, 2) + '\n');
-console.log(`Збережено ${records.length} закупівель; нових або оновлених відповідних записів: ${fresh.size}.`);
+await save(true);
