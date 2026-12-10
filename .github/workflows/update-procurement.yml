@@ -3,7 +3,7 @@ name: Оновлення закупівель
 on:
   push:
     branches: [main]
-    paths: ['scripts/collect.mjs']
+    paths: ['scripts/collect.mjs', '.github/workflows/update-procurement.yml']
   schedule:
     - cron: '17 4 * * *'
     - cron: '37 */4 * * *'
@@ -28,6 +28,8 @@ jobs:
     steps:
       - name: Отримати файли сайту
         uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Установити Node.js
         uses: actions/setup-node@v4
         with:
