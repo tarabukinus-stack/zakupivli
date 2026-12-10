@@ -90,7 +90,8 @@ const byId = id => document.getElementById(id);
         const selected = statusFilter.value;
         const statuses = [...new Set(records.map(row => row.status).filter(Boolean))];
         statuses.sort((a, b) => (statusNames[a] || a).localeCompare(statusNames[b] || b, 'uk'));
-        statusFilter.replaceChildren(new Option('Усі статуси', ''), ...statuses.map(status =>
+        const defaultLabel = statusFilter.options[0]?.textContent || 'Статус';
+        statusFilter.replaceChildren(new Option(defaultLabel, ''), ...statuses.map(status =>
           new Option(statusNames[status] || status, status)));
         if (statuses.includes(selected)) statusFilter.value = selected;
       }
