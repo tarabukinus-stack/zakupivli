@@ -1,5 +1,5 @@
 const byId = id => document.getElementById(id);
-    const fields = ['month', 'minimum', 'maximum', 'category', 'buyer', 'supplier', 'query'];
+    const fields = ['month', 'minimum', 'maximum', 'category', 'buyer', 'supplier', 'query', 'statusFilter'];
     const categoryNames = {
       "14": "Гірнича продукція, неблагородні метали та супутня продукція",
       "15": "Продукти харчування, напої, тютюн та супутня продукція",
@@ -85,6 +85,15 @@ const byId = id => document.getElementById(id);
       return new Intl.NumberFormat('uk-UA', {style:'currency', currency:code, maximumFractionDigits:2}).format(amount);
     }
     function renderOptions() {
+      const statusFilter = byId('statusFilter');
+      if (statusFilter) {
+        const selected = statusFilter.value;
+        const statuses = [...new Set(records.map(row => row.status).filter(Boolean))];
+        statuses.sort((a, b) => (statusNames[a] || a).localeCompare(statusNames[b] || b, 'uk'));
+        statusFilter.replaceChildren(new Option('Усі статуси', ''), ...statuses.map(status =>
+          new Option(statusNames[status] || status, status)));
+        if (statuses.includes(selected)) statusFilter.value = selected;
+      }
       const chosen = byId('category').value;
       const codes = [...new Set([...Object.keys(categoryNames), ...records.flatMap(categories)])].sort();
       byId('category').replaceChildren(new Option('Усі категорії', ''), ...codes.map(code =>
@@ -155,9 +164,10 @@ const byId = id => document.getElementById(id);
       return row;
     }
     function render() {
-      const values = Object.fromEntries(fields.map(id => [id, norm(byId(id).value)]));
+      const values = Object.fromEntries(fields.map(id => [id, norm(byId(id)?.value)]));
       const shown = records.filter(row =>
         (!values.month || row.month === values.month)
+        && (!values.statusFilter || norm(row.status) === values.statusFilter)
         && (!values.category || categories(row).includes(values.category))
         && (!values.minimum || (row.currency === 'UAH' && row.amount >= Number(values.minimum)))
         && (!values.maximum || (row.currency === 'UAH' && row.amount <= Number(values.maximum)))
@@ -205,9 +215,12 @@ const byId = id => document.getElementById(id);
         console.error(error);
       }
     }
-    fields.forEach(id => byId(id).addEventListener('input', () => {visible = 50; render();}));
+    fields.forEach(id => byId(id)?.addEventListener('input', () => {visible = 50; render();}));
     byId('reset').addEventListener('click', () => {
-      fields.forEach(id => {byId(id).value = '';});
+      fields.forEach(id => {
+        const field = byId(id);
+        if (field) field.value = '';
+      });
       visible = 50;
       render();
     });
