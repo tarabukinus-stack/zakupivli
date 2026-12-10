@@ -235,6 +235,7 @@
     const source = dialog.querySelector('[data-tender-source]');
     source.href = 'https://prozorro.gov.ua/uk/tender/' + encodeURIComponent(record.tenderID);
     source.textContent = 'Відкрити закупівлю в Prozorro';
+    source.hidden = false;
     dialog.querySelector('[data-payment-reference]').hidden = true;
     const status = dialog.querySelector('[role="status"]');
     const container = dialog.querySelector('[data-document-groups]');
@@ -272,12 +273,12 @@
     }
   }
 
-  const paymentDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Kyiv'});
-  const paymentSearch = 'https://spending.gov.ua/new/transactions';
-  const spendingApi = 'https://api.spending.gov.ua/api/v2/api/transactions/';
-  const calendarDay = 86400000;
   const paymentYear = 2026;
   const search007 = 'https://007.org.ua/search';
+  const paymentSnapshots = 'https://raw.githubusercontent.com/tarabukinus-stack/zakupivli/main/data/payments-007/';
+  const currency007 = new Intl.NumberFormat('uk-UA', {style:'currency',currency:'UAH'});
+  const sheetJs = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+  let excelLibrary;
 
   function yearlySearch007(payerCode, recipientCode) {
     if (!/^\d{8}$/.test(payerCode) || !/^\d{8}(?:\d{2})?$/.test(recipientCode)) return null;
@@ -292,90 +293,107 @@
     return url.href;
   }
 
-  function paymentWindows() {
-    const start = Date.UTC(paymentYear, 0, 1);
-    const yearEnd = Date.UTC(paymentYear, 11, 31);
-    const end = Math.min(yearEnd, Date.parse(paymentDate.format(new Date()) + 'T00:00:00Z'));
-    const windows = [];
-    for (let day = start; day <= end; day += 30 * calendarDay) {
-      const last = Math.min(end, day + 29 * calendarDay);
-      windows.push([new Date(day).toISOString().slice(0, 10), new Date(last).toISOString().slice(0, 10)]);
-    }
-    return windows;
+  function paymentName(value) {
+    return normalizedName(value).replace(/^(?:ф\s*\.?\s*о\s*\.?\s*[-–]?\s*п\.?|фізична\s+особа[\s\-–]+підприємець)\s+/iu,'');
   }
 
-  async function fetchPayments(payerCode, recipientCode, [from, to]) {
-    const url = new URL(spendingApi);
-    url.search = new URLSearchParams({payers_edrpous:payerCode, startdate:from, enddate:to});
-    if (recipientCode) url.searchParams.set('recipt_edrpous', recipientCode);
-    const response = await fetch(url, {signal:AbortSignal.timeout(15000)});
-    if (!response.ok) throw new Error('Spending HTTP ' + response.status);
-    const rows = await response.json();
-    if (!Array.isArray(rows)) throw new Error('Невідомий формат трансакцій');
-    return rows;
+  async function loadPayments007(payerCode) {
+    const file = payerCode + '.json';
+    let response;
+    try {
+      response = await fetch(paymentSnapshots + file + '?v=' + Math.floor(Date.now() / 60000), {
+        cache:'no-store', signal:AbortSignal.timeout(10000)
+      });
+    } catch {}
+    if (!response?.ok) response = await fetch('./data/payments-007/' + file, {cache:'no-store', signal:AbortSignal.timeout(10000)});
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.json();
   }
 
-  function matchPayment(row, contractsById, tenderNumber, winner, winnerCode) {
-    const recipientCode = String(row.recipt_edrpou || '');
-    if (winnerCode && /^\d{8,10}$/.test(recipientCode) && recipientCode !== winnerCode) return '';
-    const contractId = String(row.contractId || '').toLowerCase();
-    const contract = contractsById.get(contractId);
-    const sameRecipient = winnerCode === recipientCode && Boolean(winnerCode)
-      || winner.name && [row.recipt_name, row.recipt_name_fact]
-        .some(value => normalizedName(value) === normalizedName(winner.name));
-    if (contract && ((contract.suppliers || []).length < 2 || sameRecipient)) return 'confirmed';
-    if (contractId || !sameRecipient) return '';
-    const procurement = tenderNumber.toUpperCase();
-    if (procurement && (String(row.contractNumber || '').toUpperCase() === procurement
-      || String(row.payment_details || '').toUpperCase().includes(procurement))) return 'candidate';
-    const purpose = normalizedName(row.payment_details);
-    for (const item of contractsById.values()) {
-      const number = normalizedName(item.number).replace(/^\s*(?:no|[№#])\s*/, '');
-      if (!number) continue;
+  function contractReference(payment, contracts, tenderNumber) {
+    const purpose = normalizedName(payment.purpose);
+    if (tenderNumber && purpose.includes(normalizedName(tenderNumber))) return true;
+    return contracts.some(contract => {
+      const number = normalizedName(contract.number).replace(/^\s*(?:no|[№#])\s*/, '');
+      if (!number) return false;
       const escaped = number.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&');
-      if (new RegExp('(?:договір|договором|договору|дог\\.?)[\\s:]*(?:no|[№#])?\\s*'
-        + escaped + '(?![\\p{L}\\p{N}/-])', 'u').test(purpose)) return 'candidate';
-    }
-    return '';
+      const pattern = '(?:договір|договором|договору|дог\\.?)[\\s:]*(?:no|[№#])?\\s*'
+        + escaped + '(?![\\p{L}\\p{N}/-])';
+      return new RegExp(pattern, 'u').test(purpose);
+    });
   }
 
-  function paymentMoney(amount, currency) {
-    return new Intl.NumberFormat('uk-UA', {style:'currency',currency}).format(amount);
-  }
-
-  function paymentGroup(title, payments, showTotal) {
+  function paymentGroup(title, payments) {
     const group = document.createElement('details');
     group.open = true;
     const summary = document.createElement('summary');
     summary.textContent = title + ' · ' + payments.length;
-    if (showTotal) {
-      const totals = new Map();
-      for (const payment of payments) {
-        totals.set(payment.currency, (totals.get(payment.currency) || 0) + payment.minorAmount);
-      }
-      summary.textContent += ' · ' + Array.from(totals, ([currency, amount]) => paymentMoney(amount / 100, currency)).join(' / ');
-    }
-    group.append(summary);
     const list = document.createElement('ul');
     for (const payment of payments) {
       const item = document.createElement('li');
-      const link = document.createElement('a');
-      link.href = 'https://spending.gov.ua/new/disposers/1/transactions/' + encodeURIComponent(payment.row.id);
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(payment.row.trans_date || ''))
-        ? payment.row.trans_date.split('-').reverse().join('.') + ' · ' : '';
-      link.textContent = date + paymentMoney(payment.minorAmount / 100, payment.currency);
+      const heading = document.createElement('strong');
+      const date = payment.date.split('-').reverse().join('.');
+      heading.textContent = date + ' · ' + currency007.format(payment.amountCents / 100);
       const parties = document.createElement('div');
-      parties.textContent = [payment.row.payer_name, payment.row.recipt_name].filter(Boolean).join(' → ');
+      parties.textContent = [payment.payer, payment.recipient].filter(Boolean).join(' → ');
       const purpose = document.createElement('div');
       purpose.className = 'small';
-      purpose.textContent = payment.row.payment_details || 'Призначення платежу відсутнє';
-      item.append(link, parties, purpose);
+      purpose.textContent = payment.purpose || 'Призначення платежу відсутнє';
+      item.append(heading, parties, purpose);
       list.append(item);
     }
-    group.append(list);
+    group.append(summary, list);
     return group;
+  }
+
+  function loadExcel() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (!excelLibrary) {
+      excelLibrary = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = sheetJs;
+        script.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error('SheetJS unavailable'));
+        script.onerror = () => { script.remove(); reject(new Error('SheetJS unavailable')); };
+        document.head.append(script);
+      }).catch(error => { excelLibrary = null; throw error; });
+    }
+    return excelLibrary;
+  }
+
+  function excelButton(payments, record) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Вивантажити в Excel';
+    const message = document.createElement('span');
+    message.className = 'small';
+    message.setAttribute('role','status');
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      message.textContent = '';
+      try {
+        const xlsx = await loadExcel();
+        const rows = [['ID трансакції 007','Дата','Платник','Одержувач','Сума, грн','Призначення платежу','Зв’язок із договором']];
+        for (const payment of payments) {
+          rows.push([payment.id,payment.date,payment.payer,payment.recipient,payment.amountCents / 100,
+            payment.purpose,payment.reference ? 'Збіг за призначенням платежу' : 'Платіж між сторонами']);
+        }
+        const sheet = xlsx.utils.aoa_to_sheet(rows);
+        sheet['!cols'] = [20,13,42,42,16,75,30].map(wch => ({wch}));
+        sheet['!autofilter'] = {ref:sheet['!ref']};
+        const book = xlsx.utils.book_new();
+        xlsx.utils.book_append_sheet(book,sheet,'Оплати 007');
+        const tenderNumber = String(record.tenderID || 'закупівля').replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ0-9-]/g,'_');
+        xlsx.writeFile(book,'Оплати_007_' + tenderNumber + '_' + paymentYear + '.xlsx',{compression:true});
+      } catch {
+        message.textContent = 'Не вдалося сформувати Excel. Спробуйте ще раз.';
+      } finally {
+        button.disabled = false;
+      }
+    });
+    const controls = document.createElement('div');
+    controls.append(button,message);
+    return controls;
   }
 
   async function openPayments(record, button, winner) {
@@ -385,36 +403,30 @@
     const stillOpen = () => current === request && dialog.open;
     dialog.querySelector('h2').textContent = 'Оплати за договором · ' + winner.name;
     const source = dialog.querySelector('[data-tender-source]');
-    source.href = paymentSearch;
-    source.textContent = 'Джерело трансакцій: Spending.gov.ua';
+    source.hidden = true;
     const reference = dialog.querySelector('[data-payment-reference]');
     const filters = reference.querySelector('[data-payment-filters]');
     const alternative = reference.querySelector('[data-007-search]');
     alternative.href = search007;
-    alternative.textContent = 'Відкрити пошук 007.org.ua';
-    filters.textContent = 'Період пошуку — весь ' + paymentYear + ' рік.';
+    alternative.textContent = 'Відкрити 007.org.ua';
+    filters.textContent = 'Бюджетний рік: ' + paymentYear;
     reference.hidden = false;
     const status = dialog.querySelector('[role="status"]');
     const container = dialog.querySelector('[data-document-groups]');
     container.replaceChildren();
-    status.textContent = 'Завантажуємо дані Spending.gov.ua…';
+    status.textContent = 'Завантажуємо платежі з 007.org.ua…';
     if (!dialog.open) dialog.showModal();
+
+    const companyInfo = window.procurementCompanyInfo;
     let tender;
-    try { tender = await window.procurementCompanyInfo?.getTender(record.id); } catch {}
+    try { tender = await companyInfo?.getTender(record.id); } catch {}
     if (!stillOpen()) return;
-    if (!tender) {
-      status.textContent = 'Не вдалося завантажити закупівлю з Prozorro. Спробуйте ще раз.';
-      return;
-    }
-    const contracts = contractsForWinner(tender, winner);
-    const contractsById = new Map(contracts.filter(contract => /^[a-f0-9]{32}$/i.test(contract.id || ''))
-      .map(contract => [contract.id.toLowerCase(), contract]));
-    const payerCode = String(tender.procuringEntity?.identifier?.id || record.buyerEdrpou || '');
+    const payerCode = String(tender?.procuringEntity?.identifier?.id || record.buyerEdrpou || '');
     const companyCode = String(winner.edrpou || '');
     let recipientCode = /^\d{8}$/.test(companyCode) ? companyCode : '';
     if (!recipientCode && !companyCode) {
       try {
-        const numbers = await window.procurementCompanyInfo?.lookupFopTaxNumbers(record.id, [winner.name]);
+        const numbers = await companyInfo?.lookupFopTaxNumbers(record.id, [winner.name]);
         if (numbers?.length === 1 && /^\d{10}$/.test(numbers[0])) recipientCode = numbers[0];
       } catch {}
     }
@@ -424,59 +436,40 @@
       alternative.href = yearlyLink;
       alternative.textContent = 'Запустити пошук у 007 за ' + paymentYear + ' рік';
     }
-    filters.textContent = '01.01.' + paymentYear + '–31.12.' + paymentYear + ' · Платник — '
-      + (payerCode || record.buyer || 'код відсутній') + ' · Одержувач — ' + (recipientCode || winner.name);
-    if (!contractsById.size || !/^\d{8}$/.test(payerCode)) {
-      status.textContent = 'Бракує даних про договір або код замовника. Перевірте трансакції на Spending.gov.ua.';
-      return;
-    }
-    const checkMaskedRecipients = !companyCode || recipientCode.length === 10;
-    if (!recipientCode && !checkMaskedRecipients) {
-      status.textContent = 'Код отримувача відсутній. Перевірте трансакції на Spending.gov.ua.';
+    filters.textContent = paymentYear + ' · Платник — ' + (payerCode || record.buyer || 'код відсутній')
+      + ' · Одержувач — ' + (recipientCode || winner.name);
+    if (!/^\d{8}$/.test(payerCode)) {
+      status.textContent = 'У закупівлі відсутній код платника.';
       return;
     }
 
-    const windows = paymentWindows().reverse();
-    const payments = new Map();
-    let failed = 0;
-
-    async function search(code) {
-      for (let i = 0; i < windows.length && stillOpen(); i += 3) {
-        const batch = windows.slice(i, i + 3);
-        const results = await Promise.allSettled(batch.map(range => fetchPayments(payerCode, code, range)));
-        if (!stillOpen()) return;
-        for (const result of results) {
-          if (result.status === 'rejected') {
-            failed++;
-            continue;
-          }
-          for (const row of result.value) {
-            if (!row || !/^\d+$/.test(String(row.id || '')) || String(row.payer_edrpou) !== payerCode) continue;
-            const rowCode = String(row.recipt_edrpou || '');
-            if (code ? rowCode !== code : !/^[xх*]*$/iu.test(rowCode)) continue;
-            const match = matchPayment(row, contractsById, String(record.tenderID || ''), winner, recipientCode);
-            if (!match || (!code && match !== 'confirmed')) continue;
-            const minorAmount = row.amount == null ? NaN : Math.round(Number(row.amount) * 100);
-            const currency = String(row.currency || 'UAH');
-            if (Number.isSafeInteger(minorAmount) && /^[A-Z]{3}$/.test(currency)) {
-              payments.set(String(row.id), {row, match, minorAmount, currency});
-            }
-          }
-        }
-      }
+    let data;
+    try { data = await loadPayments007(payerCode); } catch {
+      if (stillOpen()) status.textContent = 'Не вдалося завантажити дані 007. Спробуйте ще раз або відкрийте пошук на 007.org.ua.';
+      return;
     }
-
-    if (recipientCode) await search(recipientCode);
-    if (checkMaskedRecipients && stillOpen()) await search('');
     if (!stillOpen()) return;
-    const sorted = [...payments.values()].sort((a, b) => String(b.row.trans_date).localeCompare(String(a.row.trans_date)));
-    const confirmed = sorted.filter(payment => payment.match === 'confirmed');
-    const candidates = sorted.filter(payment => payment.match === 'candidate');
-    if (confirmed.length) container.append(paymentGroup('Оплати, підтверджені за ID договору', confirmed, true));
-    if (candidates.length) container.append(paymentGroup('Можливі збіги', candidates, false));
-    if (failed) status.textContent = 'Spending.gov.ua не повернув дані за частину або весь період. Перевірка неповна.';
-    else if (!sorted.length) status.textContent = 'Оплат у відкритих даних не знайдено.';
-    else status.textContent = checkMaskedRecipients ? 'Записи з прихованим кодом отримувача звірено за ID договору.' : '';
+    const key = companyCode || 'name:' + paymentName(winner.name);
+    const rows = data?.year === paymentYear && data.groups ? data.groups[key] : undefined;
+    if (!Array.isArray(rows)) {
+      status.textContent = 'Дані 007 для цієї пари ще оновлюються. Пошук на 007.org.ua доступний за посиланням нижче.';
+      return;
+    }
+    if (!rows.length) {
+      status.textContent = 'У даних 007 за ' + paymentYear + ' рік платежів між цими сторонами не знайдено.';
+      return;
+    }
+    const contracts = tender ? contractsForWinner(tender, winner) : [];
+    const payments = [...rows].sort((a,b) => b.date.localeCompare(a.date)).map(payment => ({
+      ...payment, reference:contractReference(payment, contracts, record.tenderID)
+    }));
+    const matches = payments.filter(payment => payment.reference);
+    const others = payments.filter(payment => !payment.reference);
+    status.textContent = 'Дані 007 · ' + payments.length + ' · ' + currency007.format(
+      payments.reduce((total,payment) => total + payment.amountCents,0) / 100) + ' між сторонами за ' + paymentYear + ' рік.';
+    container.append(excelButton(payments,record));
+    if (matches.length) container.append(paymentGroup('Збіг за призначенням платежу',matches));
+    if (others.length) container.append(paymentGroup('Платежі між сторонами',others));
   }
 
   window.procurementDocuments = {open, openPayments};
