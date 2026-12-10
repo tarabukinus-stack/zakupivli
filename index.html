@@ -19,17 +19,17 @@
         <div><label for="minimum">Сума від, грн</label><input id="minimum" type="number" min="0" placeholder="Без обмеження"></div>
         <div><label for="maximum">Сума до, грн</label><input id="maximum" type="number" min="0" placeholder="Без обмеження"></div>
         <div><label for="category">Категорія за ДК 021:2015</label><select id="category"><option value="">Усі категорії</option></select></div>
-        <div><label for="buyer">Замовник</label><input id="buyer" type="search" list="buyers" placeholder="Назва замовника"><datalist id="buyers"></datalist></div>
-        <div><label for="supplier">Підрядник / постачальник</label><input id="supplier" type="search" list="suppliers" placeholder="Назва виконавця"><datalist id="suppliers"></datalist></div>
-        <div><label for="query">Номер або опис закупівлі</label><input id="query" type="search" placeholder="UA-… або ключове слово"></div>
+        <div><label for="buyer">Замовник</label><input id="buyer" type="search" list="buyers" placeholder="Назва або ЄДРПОУ"><datalist id="buyers"></datalist></div>
+        <div><label for="supplier">Переможець</label><input id="supplier" type="search" list="suppliers" placeholder="Назва або ЄДРПОУ"><datalist id="suppliers"></datalist></div>
+        <div><label for="query">Номер або вид закупівлі</label><input id="query" type="search" placeholder="UA-… або назва виду"></div>
         <button id="reset" type="button">Скинути фільтри</button>
       </div>
       <div class="tabletop"><span id="resultText">Очікується перше оновлення з Prozorro</span><span>Дати та суми — за даними закупівель</span></div>
-      <div class="scroll"><table><thead><tr><th>Номер / дати</th><th>Короткий опис</th><th>Очікувана сума</th><th>Замовник</th><th>Виконавець</th><th>Статус</th></tr></thead><tbody id="rows"><tr><td colspan="6" class="loading">Завантаження…</td></tr></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>Номер / дати</th><th>Вид закупівлі</th><th>Очікувана сума</th><th>Сума договору</th><th>Замовник</th><th>Переможець</th><th>Статус</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="loading">Завантаження…</td></tr></tbody></table></div>
       <button class="more" id="more" hidden>Показати ще</button>
     </section>
-    <footer>Джерело: відкритий API Prozorro. Область визначається за адресою замовника. Сума — очікувана вартість закупівлі. Виконавці відображаються за оприлюдненими рішеннями та договорами.</footer>
+    <footer>Джерело: відкритий API Prozorro. Область визначається за адресою замовника. Сума — очікувана вартість закупівлі. Сума договору наведена за оприлюдненими договорами. ЄДРПОУ показано, якщо код є в Prozorro.</footer>
   </main>
-  <script src="./dashboard.js" defer></script>
+  <script src="./dashboard.js?v=2" defer></script>
 </body>
 </html>
