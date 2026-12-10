@@ -166,7 +166,7 @@ const byId = id => document.getElementById(id);
       cell.append(entry);
       return entry;
     }
-    function appendWinnerProfile(cell, winner, multipleWinners, record) {
+    function appendWinnerProfile(cell, winner, record) {
       const code = String(winner.edrpou || '');
       const hasProfile = /^\d{8}$/.test(code) && !/^(\d)\1{7}$/.test(code);
       const canCheckFop = !code && /^[a-f0-9]{32}$/i.test(record?.id || '') && Boolean(winner.name);
@@ -174,8 +174,9 @@ const byId = id => document.getElementById(id);
       const profile = document.createElement('div');
       item.append(profile);
       cell.append(item);
-      const label = hasProfile && multipleWinners ? 'Профіль · ' + code : 'Профіль';
-      const ariaLabel = 'Профіль: ' + winner.name;
+      const label = 'Аналіз переможця';
+      const ariaLabel = label + ' · ' + winner.name;
+      item.className = 'winner-actions';
       function showLink(params) {
         const link = document.createElement('a');
         link.className = 'winner-profile';
@@ -206,7 +207,7 @@ const byId = id => document.getElementById(id);
       if (/^[a-f0-9]{32}$/i.test(record?.id || '') && window.procurementDocuments?.openPayments) {
         const payments = document.createElement('button');
         payments.type = 'button';
-        payments.className = 'tender-documents-button';
+        payments.className = 'payments-button';
         payments.textContent = 'Оплати за договором';
         payments.setAttribute('aria-haspopup', 'dialog');
         payments.setAttribute('aria-label', 'Оплати за договором · ' + winner.name);
@@ -269,7 +270,7 @@ const byId = id => document.getElementById(id);
       const winners = winnerDetails(record);
       const profileCell = addCell(row);
       for (const winner of winners) {
-        const enableFopProfile = appendWinnerProfile(profileCell, winner, winners.length > 1, record);
+        const enableFopProfile = appendWinnerProfile(profileCell, winner, record);
         const entry = appendOrganization(winnerCell, winner, record, enableFopProfile);
         entry.classList.add('winner-entry');
         appendDocumentsButton(entry, record, winner);
