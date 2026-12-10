@@ -1,5 +1,5 @@
 const byId = id => document.getElementById(id);
-    const fields = ['month', 'minimum', 'maximum', 'category', 'buyer', 'supplier', 'query', 'statusFilter'];
+    const fields = ['minimum', 'maximum', 'category', 'buyer', 'supplier', 'query', 'statusFilter'];
     const categoryNames = {
       "14": "Гірнича продукція, неблагородні метали та супутня продукція",
       "15": "Продукти харчування, напої, тютюн та супутня продукція",
@@ -60,6 +60,8 @@ const byId = id => document.getElementById(id);
     let records = [];
     let visible = 50;
     let snapshot;
+    let loadedMonth;
+    let refreshId = 0;
     const norm = value => String(value ?? '').trim().toLocaleLowerCase('uk');
     const categories = row => row.categories?.length ? row.categories : [row.cpv?.slice(0,2) || 'unknown'];
     const suppliers = row => row.suppliers?.length ? row.suppliers : (row.winner ? [row.winner] : []);
@@ -180,8 +182,7 @@ const byId = id => document.getElementById(id);
     function render() {
       const values = Object.fromEntries(fields.map(id => [id, norm(byId(id)?.value)]));
       const shown = records.filter(row =>
-        (!values.month || row.month === values.month)
-        && (!values.statusFilter || norm(row.status) === values.statusFilter)
+        (!values.statusFilter || norm(row.status) === values.statusFilter)
         && (!values.category || categories(row).includes(values.category))
         && (!values.minimum || (row.currency === 'UAH' && row.amount >= Number(values.minimum)))
         && (!values.maximum || (row.currency === 'UAH' && row.amount <= Number(values.maximum)))
@@ -190,13 +191,12 @@ const byId = id => document.getElementById(id);
         && (!values.query || norm([row.tenderID, row.title, typeName(row), ...subjectLabels(row), row.cpv].join(' ')).includes(values.query)));
       byId('count').textContent = shown.length.toLocaleString('uk-UA');
       byId('total').textContent = money(shown.reduce((sum, row) => sum + (row.currency === 'UAH' ? Number(row.amount) : 0), 0));
-      byId('monthLabel').textContent = values.month || 'З 01.12.2026';
       byId('more').hidden = shown.length <= visible;
       if (shown.length) {
         byId('resultText').textContent = 'Показано ' + Math.min(visible, shown.length) + ' із ' + shown.length;
         byId('rows').replaceChildren(...shown.slice(0, visible).map(rowElement));
       } else {
-        byId('resultText').textContent = snapshot?.collecting || !snapshot?.generatedAt ? 'Триває перший збір' : 'За фільтрами закупівель не знайдено';
+        byId('resultText').textContent = !loadedMonth ? 'Завантаження закупівель…' : (!records.length && (snapshot?.collecting || !snapshot?.generatedAt) ? 'Дані за цей місяць ще завантажуються' : 'За фільтрами закупівель не знайдено');
         const row = document.createElement('tr');
         const cell = addCell(row, byId('resultText').textContent, 'empty');
         cell.colSpan = 7;
@@ -205,30 +205,65 @@ const byId = id => document.getElementById(id);
       const totalCaption = byId('total').previousElementSibling;
       totalCaption.textContent = 'Очікувана сума в гривні';
     }
-    async function refresh() {
+    function setupMonths() {
+      const current = monthOf(new Date().toISOString());
+      const formatter = new Intl.DateTimeFormat('uk-UA', {...kyiv, month:'long', year:'numeric'});
+      const options = [];
+      for (let date = new Date('2026-01-15T12:00:00Z'); monthOf(date.toISOString()) <= current; date.setUTCMonth(date.getUTCMonth() + 1)) {
+        const label = formatter.format(date);
+        options.push(new Option(label[0].toLocaleUpperCase('uk') + label.slice(1), monthOf(date.toISOString())));
+      }
+      const month = byId('month');
+      month.replaceChildren(...options.reverse());
+      month.value = current;
+    }
+
+    async function fetchData(file) {
+      let response;
       try {
-        let response;
-        try {
-          const url = 'https://raw.githubusercontent.com/tarabukinus-stack/zakupivli/main/data/tenders.json?v=' + Math.floor(Date.now()/60000);
-          response = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(12000)});
-        } catch (error) {
-          console.warn(error);
-        }
-        if (!response?.ok) response = await fetch('./data/tenders.json', {cache:'no-store'});
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        const data = await response.json();
-        if (snapshot && data.generatedAt === snapshot.generatedAt) return;
+        const base = 'https://raw.githubusercontent.com/tarabukinus-stack/zakupivli/main/data/';
+        response = await fetch(base + file + '?v=' + Math.floor(Date.now()/60000), {
+          cache:'no-store', signal:AbortSignal.timeout(12000)
+        });
+      } catch (error) {
+        console.warn(error);
+      }
+      if (!response?.ok) response = await fetch('./data/' + file, {cache:'no-store'});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    }
+
+    async function refresh() {
+      const requestedMonth = byId('month')?.value || monthOf(new Date().toISOString());
+      const requestId = ++refreshId;
+      try {
+        const data = await fetchData('tenders.json');
+        if (loadedMonth === requestedMonth && data.generatedAt === snapshot?.generatedAt) return;
+        const monthData = data.months?.includes(requestedMonth) ? await fetchData('months/' + requestedMonth + '.json') : data;
+        if (requestId !== refreshId) return;
         snapshot = data;
-        records = (data.records || []).map(row => ({...row, currency:row.currency || 'UAH', month:monthOf(row.createdAt)}));
+        loadedMonth = requestedMonth;
+        records = (monthData.records || [])
+          .filter(row => monthOf(row.createdAt) === requestedMonth)
+          .map(row => ({...row, currency: row.currency || 'UAH'}));
         byId('updated').textContent = data.collecting ? 'Збір триває · дані додаються'
           : data.generatedAt ? 'Оновлено ' + stampFormat.format(new Date(data.generatedAt)) : 'Очікується перше оновлення';
         renderOptions();
         render();
       } catch (error) {
+        if (requestId !== refreshId) return;
         byId('updated').textContent = 'Помилка завантаження · повторимо автоматично';
         console.error(error);
       }
     }
+    if (byId('month')?.tagName === 'SELECT') setupMonths();
+    byId('month')?.addEventListener('change', () => {
+      visible = 50;
+      loadedMonth = null;
+      records = [];
+      render();
+      refresh();
+    });
     fields.forEach(id => byId(id)?.addEventListener('input', () => {visible = 50; render();}));
     byId('reset').addEventListener('click', () => {
       fields.forEach(id => {
