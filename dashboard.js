@@ -62,6 +62,8 @@ const byId = id => document.getElementById(id);
     let snapshot;
     let loadedMonth;
     let refreshId = 0;
+    let taxSearch;
+    const checkedTaxNumbers = new WeakMap();
     const norm = value => String(value ?? '').trim().toLocaleLowerCase('uk');
     const categories = row => row.categories?.length ? row.categories : [row.cpv?.slice(0,2) || 'unknown'];
     const suppliers = row => row.suppliers?.length ? row.suppliers : (row.winner ? [row.winner] : []);
@@ -253,22 +255,90 @@ const byId = id => document.getElementById(id);
     }
     function render() {
       const values = Object.fromEntries(fields.map(id => [id, norm(byId(id)?.value)]));
-      const shown = records.filter(row =>
+      const taxNumber = /^\d{10}$/.test(values.supplier) ? values.supplier : '';
+      const candidates = records.filter(row =>
         (!values.statusFilter || norm(row.status) === values.statusFilter)
         && (!values.category || categories(row).includes(values.category))
         && (!values.minimum || (row.currency === 'UAH' && row.amount >= Number(values.minimum)))
         && (!values.maximum || (row.currency === 'UAH' && row.amount <= Number(values.maximum)))
         && (!values.buyer || norm([row.buyer, row.buyerEdrpou].join(' ')).includes(values.buyer))
-        && (!values.supplier || winnerDetails(row).some(winner => norm([winner.name, winner.edrpou].join(' ')).includes(values.supplier)))
+        && (taxNumber || !values.supplier || winnerDetails(row).some(winner =>
+          norm([winner.name, winner.edrpou].join(' ')).includes(values.supplier)))
         && (!values.query || norm([row.tenderID, row.title, typeName(row), ...subjectLabels(row), row.cpv].join(' ')).includes(values.query)));
+      if (!taxNumber) {
+        taxSearch = null;
+        renderResults(candidates);
+        return;
+      }
+      renderTaxSearch(taxNumber, candidates.filter(row => /^[a-f0-9]{32}$/i.test(row.id || '')
+        && winnerDetails(row).some(winner => winner.name && !winner.edrpou)));
+    }
+
+    function renderTaxSearch(number, candidates) {
+      if (taxSearch?.number === number && candidates.length === taxSearch.candidates.length
+        && candidates.every((row, index) => row === taxSearch.candidates[index])) {
+        showTaxSearch(taxSearch);
+        return;
+      }
+      const search = {number, candidates, matched:new Set(), pending:false, unavailable:false};
+      taxSearch = search;
+      const unknown = candidates.filter(row => {
+        const numbers = checkedTaxNumbers.get(row);
+        if (numbers?.includes(number)) search.matched.add(row);
+        return !numbers;
+      });
+      const companyInfo = window.procurementCompanyInfo;
+      search.pending = Boolean(companyInfo && unknown.length);
+      search.unavailable = !companyInfo && Boolean(unknown.length);
+      showTaxSearch(search);
+      if (search.pending) {
+        const cached = unknown.filter(row => companyInfo.hasTenderDetails(row.id));
+        const uncached = unknown.filter(row => !companyInfo.hasTenderDetails(row.id));
+        checkTaxNumbers(search, [...cached, ...uncached], companyInfo);
+      }
+    }
+
+    async function checkTaxNumbers(search, rows, companyInfo) {
+      for (let i = 0; i < rows.length && search === taxSearch; i += 5) {
+        const batch = rows.slice(i, i + 5);
+        const results = await Promise.allSettled(batch.map(row => companyInfo.lookupFopTaxNumbers(row.id,
+          winnerDetails(row).filter(winner => winner.name && !winner.edrpou).map(winner => winner.name))));
+        let found = false;
+        for (const [index, result] of results.entries()) {
+          const numbers = result.status === 'fulfilled' ? result.value : null;
+          if (!numbers) search.unavailable = true;
+          else {
+            const row = batch[index];
+            checkedTaxNumbers.set(row, numbers);
+            if (numbers.includes(search.number)) {
+              search.matched.add(row);
+              found = true;
+            }
+          }
+        }
+        if (search === taxSearch && found) showTaxSearch(search);
+      }
+      if (search !== taxSearch) return;
+      search.pending = false;
+      showTaxSearch(search);
+    }
+
+    function showTaxSearch(search) {
+      const status = search.pending ? 'Шукаємо за ІПН у Prozorro…'
+        : search.unavailable ? 'Частину закупівель не вдалося перевірити в Prozorro' : '';
+      renderResults(search.candidates.filter(row => search.matched.has(row)), status);
+    }
+
+    function renderResults(shown, status = '') {
       byId('count').textContent = shown.length.toLocaleString('uk-UA');
       byId('total').textContent = money(shown.reduce((sum, row) => sum + (row.currency === 'UAH' ? Number(row.amount) : 0), 0));
       byId('more').hidden = shown.length <= visible;
       if (shown.length) {
-        byId('resultText').textContent = 'Показано ' + Math.min(visible, shown.length) + ' із ' + shown.length;
+        byId('resultText').textContent = 'Показано ' + Math.min(visible, shown.length) + ' із ' + shown.length
+          + (status ? ' · ' + status : '');
         byId('rows').replaceChildren(...shown.slice(0, visible).map(rowElement));
       } else {
-        byId('resultText').textContent = !loadedMonth ? 'Завантаження закупівель…' : (!records.length && (snapshot?.collecting || !snapshot?.generatedAt) ? (loadedMonth === 'all' ? 'Дані за весь період ще завантажуються' : 'Дані за цей місяць ще завантажуються') : 'За фільтрами закупівель не знайдено');
+        byId('resultText').textContent = status || (!loadedMonth ? 'Завантаження закупівель…' : (!records.length && (snapshot?.collecting || !snapshot?.generatedAt) ? (loadedMonth === 'all' ? 'Дані за весь період ще завантажуються' : 'Дані за цей місяць ще завантажуються') : 'За фільтрами закупівель не знайдено'));
         const row = document.createElement('tr');
         const cell = addCell(row, byId('resultText').textContent, 'empty');
         cell.colSpan = 8;

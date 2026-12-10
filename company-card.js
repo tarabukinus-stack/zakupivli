@@ -186,8 +186,7 @@
       .replace(/["«»]/g, '').replace(/\s+/g, ' ').trim();
   }
 
-  async function findFopDetails(tenderId, name) {
-    const tender = await getTender(tenderId);
+  function fopDetails(tender, name) {
     const wanted = fopName(name);
     if (!tender || !wanted) return null;
     // Reporting procedures display the registered supplier in the disclosure protocol.
@@ -207,6 +206,21 @@
       number: numbers.values().next().value || '',
       address: addresses.size === 1 ? addresses.values().next().value : ''
     };
+  }
+
+  async function findFopDetails(tenderId, name) {
+    return fopDetails(await getTender(tenderId), name);
+  }
+
+  async function lookupFopTaxNumbers(id, names) {
+    const cached = tenderCache.has(id);
+    const pending = getTender(id);
+    try {
+      const tender = await pending;
+      return tender ? names.map(name => fopDetails(tender, name)?.number).filter(Boolean) : null;
+    } finally {
+      if (!cached && tenderCache.get(id) === pending) tenderCache.delete(id);
+    }
   }
 
   async function privateFopNumber(tenderId, name) {
@@ -291,6 +305,8 @@
   window.procurementCompanyInfo = {
     fopProfile,
     observeFopCode,
+    lookupFopTaxNumbers,
+    hasTenderDetails: id => tenderCache.has(id),
     buyerRegion: async row => (await getTender(row.id))?.procuringEntity?.address?.region || '',
     directors: async code => {
       if (!validCode(code)) return [];
