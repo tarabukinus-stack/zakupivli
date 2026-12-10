@@ -285,9 +285,10 @@
     return windows;
   }
 
-  async function fetchPayments(payerCode, [from, to]) {
+  async function fetchPayments(payerCode, recipientCode, [from, to]) {
     const url = new URL(spendingApi);
     url.search = new URLSearchParams({payers_edrpous:payerCode, startdate:from, enddate:to});
+    if (recipientCode) url.searchParams.set('recipt_edrpous', recipientCode);
     const response = await fetch(url, {signal:AbortSignal.timeout(15000)});
     if (!response.ok) throw new Error('Spending HTTP ' + response.status);
     const rows = await response.json();
@@ -295,9 +296,8 @@
     return rows;
   }
 
-  function matchPayment(row, contractsById, tenderNumber, winner) {
+  function matchPayment(row, contractsById, tenderNumber, winner, winnerCode) {
     const recipientCode = String(row.recipt_edrpou || '');
-    const winnerCode = String(winner.edrpou || '');
     if (winnerCode && /^\d{8,10}$/.test(recipientCode) && recipientCode !== winnerCode) return '';
     const contractId = String(row.contractId || '').toLowerCase();
     const contract = contractsById.get(contractId);
@@ -390,28 +390,52 @@
       status.textContent = 'Бракує даних про договір або код замовника. Перевірте трансакції на Spending.gov.ua.';
       return;
     }
+    const companyCode = String(winner.edrpou || '');
+    let recipientCode = /^\d{8}$/.test(companyCode) ? companyCode : '';
+    if (!recipientCode && !companyCode) {
+      try {
+        const numbers = await window.procurementCompanyInfo?.lookupFopTaxNumbers(record.id, [winner.name]);
+        if (numbers?.length === 1 && /^\d{10}$/.test(numbers[0])) recipientCode = numbers[0];
+      } catch {}
+    }
+    if (!stillOpen()) return;
+    const checkMaskedRecipients = !companyCode || recipientCode.length === 10;
+    if (!recipientCode && !checkMaskedRecipients) {
+      status.textContent = 'Код отримувача відсутній. Перевірте трансакції на Spending.gov.ua.';
+      return;
+    }
     const windows = paymentWindows(from).reverse();
     const payments = new Map();
     let failed = 0;
-    for (let i = 0; i < windows.length && stillOpen(); i += 3) {
-      const results = await Promise.allSettled(windows.slice(i, i + 3).map(window => fetchPayments(payerCode, window)));
-      if (!stillOpen()) return;
-      for (const result of results) {
-        if (result.status === 'rejected') {
-          failed++;
-          continue;
-        }
-        for (const row of result.value) {
-          if (!row || !/^\d+$/.test(String(row.id || '')) || String(row.payer_edrpou) !== payerCode) continue;
-          const match = matchPayment(row, contractsById, String(record.tenderID || ''), winner);
-          const minorAmount = row.amount == null ? NaN : Math.round(Number(row.amount) * 100);
-          const currency = String(row.currency || 'UAH');
-          if (match && Number.isSafeInteger(minorAmount) && /^[A-Z]{3}$/.test(currency)) {
-            payments.set(row.id, {row, match, minorAmount, currency});
+
+    async function search(code) {
+      for (let i = 0; i < windows.length && stillOpen(); i += 3) {
+        const batch = windows.slice(i, i + 3);
+        const results = await Promise.allSettled(batch.map(range => fetchPayments(payerCode, code, range)));
+        if (!stillOpen()) return;
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            failed++;
+            continue;
+          }
+          for (const row of result.value) {
+            if (!row || !/^\d+$/.test(String(row.id || '')) || String(row.payer_edrpou) !== payerCode) continue;
+            const rowCode = String(row.recipt_edrpou || '');
+            if (code ? rowCode !== code : !/^[xх*]*$/iu.test(rowCode)) continue;
+            const match = matchPayment(row, contractsById, String(record.tenderID || ''), winner, recipientCode);
+            if (!match || (!code && match !== 'confirmed')) continue;
+            const minorAmount = row.amount == null ? NaN : Math.round(Number(row.amount) * 100);
+            const currency = String(row.currency || 'UAH');
+            if (Number.isSafeInteger(minorAmount) && /^[A-Z]{3}$/.test(currency)) {
+              payments.set(String(row.id), {row, match, minorAmount, currency});
+            }
           }
         }
       }
     }
+
+    if (recipientCode) await search(recipientCode);
+    if (checkMaskedRecipients && stillOpen()) await search('');
     if (!stillOpen()) return;
     const sorted = [...payments.values()].sort((a, b) => String(b.row.trans_date).localeCompare(String(a.row.trans_date)));
     const confirmed = sorted.filter(payment => payment.match === 'confirmed');
@@ -420,7 +444,8 @@
     if (candidates.length) container.append(paymentGroup('Можливі збіги', candidates, false));
     if (failed) status.textContent = 'Spending.gov.ua не повернув дані за частину або весь період. Перевірка неповна.';
     else if (!sorted.length) status.textContent = 'Оплат у відкритих даних не знайдено.';
-    else status.textContent = 'Період пошуку: з ' + from.split('-').reverse().join('.') + '.';
+    else status.textContent = 'Період пошуку: з ' + from.split('-').reverse().join('.') + '.'
+      + (checkMaskedRecipients ? ' Записи з прихованим кодом отримувача звірено за ID договору.' : '');
   }
 
   window.procurementDocuments = {open, openPayments};
