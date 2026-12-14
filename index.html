@@ -35,6 +35,13 @@
     .payments-button{margin-top:6px;background:#ffd84a;border-color:#d1a51b;color:#3c2d00}
     .payments-button:hover{background:#f6c933;color:#3c2d00}
     .winner-profile:focus-visible,.payments-button:focus-visible{outline:2px solid #0057b7;outline-offset:2px}
+    #buyer-analysis{width:min(760px,calc(100% - 24px));max-height:85vh;box-sizing:border-box;padding:20px;border:1px solid var(--line);border-radius:14px;color:var(--ink)}
+    #buyer-analysis::backdrop{background:rgba(17,43,75,.5)}
+    #buyer-analysis h2{margin:6px 0;overflow-wrap:anywhere}
+    #buyer-analysis .buyer-analysis-table{overflow:auto}
+    #buyer-analysis table{width:100%;min-width:480px}
+    #buyer-analysis td,#buyer-analysis th{padding:9px;text-align:left}
+    #buyer-analysis button{text-align:left}
   </style>
 </head>
 <body>
@@ -70,6 +77,18 @@
   <link rel="stylesheet" href="./company-card.css?v=1">
   <script src="./company-card.js?v=9" defer></script>
   <script src="./tender-documents.js?v=11" defer></script>
-  <script src="./dashboard.js?v=23" defer></script>
+  <dialog id="buyer-analysis" aria-labelledby="buyer-analysis-title">
+    <form method="dialog"><button type="submit">Закрити</button></form>
+    <h2 id="buyer-analysis-title"></h2>
+    <p id="buyer-analysis-scope"></p>
+    <p id="buyer-analysis-note"></p>
+    <div class="buyer-analysis-table">
+      <table aria-label="Переможці закупівель замовника">
+        <thead><tr><th scope="col">Переможець</th><th scope="col">Закупівель</th><th scope="col">Суми договорів</th><th scope="col">Частка в грн</th></tr></thead>
+        <tbody id="buyer-analysis-rows"></tbody>
+      </table>
+    </div>
+  </dialog>
+  <script src="./dashboard.js?v=24" defer></script>
 </body>
 </html>

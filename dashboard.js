@@ -63,6 +63,7 @@ const byId = id => document.getElementById(id);
     let loadedMonth;
     let refreshId = 0;
     let taxSearch;
+    let buyerPair;
     const checkedTaxNumbers = new WeakMap();
     const norm = value => String(value ?? '').trim().toLocaleLowerCase('uk');
     const categories = row => row.categories?.length ? row.categories : [row.cpv?.slice(0,2) || 'unknown'];
@@ -228,6 +229,76 @@ const byId = id => document.getElementById(id);
       button.addEventListener('click', () => window.procurementDocuments.open(record, button, winner, contractOnly));
       container.append(button);
     }
+    const buyerKey = row => row.buyerEdrpou || norm(row.buyer);
+    const supplierKey = winner => winner.edrpou || norm(winner.name);
+
+    function summarizeBuyer(rows) {
+      const suppliers = new Map();
+      let unallocated = 0;
+      for (const row of rows) {
+        const unique = new Map(winnerDetails(row).filter(winner => supplierKey(winner))
+          .map(winner => [supplierKey(winner), winner]));
+        const values = (row.contractValues || []).filter(value =>
+          Number.isFinite(value.amount) && /^[A-Z]{3}$/.test(value.currency));
+        if (unique.size !== 1 && values.length) unallocated++;
+        for (const [key, winner] of unique) {
+          if (!suppliers.has(key)) suppliers.set(key, {winner, count: 0, amounts: new Map()});
+          const supplier = suppliers.get(key);
+          supplier.count++;
+          if (unique.size !== 1) continue;
+          for (const {amount, currency} of values) {
+            supplier.amounts.set(currency, (supplier.amounts.get(currency) || 0) + amount);
+          }
+        }
+      }
+      const uah = supplier => supplier.amounts.get('UAH') || 0;
+      const ranked = [...suppliers.entries()].sort(([, a], [, b]) =>
+        uah(b) - uah(a) || b.count - a.count || a.winner.name.localeCompare(b.winner.name, 'uk'));
+      return {ranked, unallocated, totalUah: ranked.reduce((sum, [, supplier]) => sum + uah(supplier), 0)};
+    }
+
+    function openBuyerAnalysis(record) {
+      const key = buyerKey(record);
+      const rows = records.filter(row => buyerKey(row) === key);
+      const {ranked, unallocated, totalUah} = summarizeBuyer(rows);
+      const dialog = byId('buyer-analysis');
+      const period = byId('month').selectedOptions[0].textContent;
+      byId('buyer-analysis-title').textContent = record.buyer;
+      byId('buyer-analysis-scope').textContent = period + ' · Закупівель: ' + rows.length
+        + ' · Переможців: ' + ranked.length;
+      byId('buyer-analysis-note').textContent = ranked.length
+        ? 'Частки розраховано за сумами договорів у гривнях, прив’язаними до одного переможця.'
+          + (unallocated ? ' Закупівель із сумами без однозначної прив’язки: ' + unallocated + '.' : '')
+        : 'У вибраному періоді немає закупівель із визначеним переможцем.';
+      const percent = new Intl.NumberFormat('uk-UA', {style:'percent', maximumFractionDigits:1});
+      const list = byId('buyer-analysis-rows');
+      list.replaceChildren(...ranked.map(([supplier, item]) => {
+        const row = document.createElement('tr');
+        const cell = addCell(row);
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'tender-documents-button';
+        action.textContent = item.winner.name || item.winner.edrpou;
+        action.addEventListener('click', () => {
+          fields.forEach(id => { byId(id).value = ''; });
+          byId('buyer').value = record.buyerEdrpou || record.buyer;
+          byId('supplier').value = item.winner.edrpou || item.winner.name;
+          buyerPair = {buyer: key, supplier};
+          visible = 50;
+          dialog.close();
+          render();
+          byId('buyer').focus();
+        });
+        cell.append(action);
+        addCell(row, String(item.count));
+        addCell(row, [...item.amounts].map(([currency, amount]) => money(amount, currency)).join(' · ') || '—');
+        addCell(row, totalUah > 0 && item.amounts.has('UAH') ? percent.format(item.amounts.get('UAH') / totalUah) : '—');
+        return row;
+      }));
+      list.closest('table').hidden = !ranked.length;
+      dialog.showModal();
+    }
+
     function rowElement(record) {
       const row = document.createElement('tr');
       const idCell = addCell(row);
@@ -265,7 +336,17 @@ const byId = id => document.getElementById(id);
       if (totals.size && record.signedContractCount > record.contractValues.length) {
         contract.title = 'Сума доступна лише для частини договорів';
       }
-      appendOrganization(addCell(row), {name: record.buyer, edrpou: record.buyerEdrpou}, record);
+      const buyerCell = addCell(row);
+      appendOrganization(buyerCell, {name: record.buyer, edrpou: record.buyerEdrpou}, record);
+      if (record.buyerEdrpou || (record.buyer && record.buyer !== 'Не вказано')) {
+        const analyzeBuyer = document.createElement('button');
+        analyzeBuyer.type = 'button';
+        analyzeBuyer.className = 'tender-documents-button';
+        analyzeBuyer.textContent = 'Аналіз замовника';
+        analyzeBuyer.setAttribute('aria-label', 'Аналіз замовника · ' + record.buyer);
+        analyzeBuyer.addEventListener('click', () => openBuyerAnalysis(record));
+        buyerCell.append(analyzeBuyer);
+      }
       const winnerCell = addCell(row);
       const winners = winnerDetails(record);
       const profileCell = addCell(row);
@@ -285,15 +366,17 @@ const byId = id => document.getElementById(id);
     }
     function render() {
       const values = Object.fromEntries(fields.map(id => [id, norm(byId(id)?.value)]));
-      const taxNumber = /^\d{10}$/.test(values.supplier) ? values.supplier : '';
+      const taxNumber = !buyerPair && /^\d{10}$/.test(values.supplier) ? values.supplier : '';
       const candidates = records.filter(row =>
         (!values.statusFilter || norm(row.status) === values.statusFilter)
         && (!values.category || categories(row).includes(values.category))
         && (!values.minimum || (row.currency === 'UAH' && row.amount >= Number(values.minimum)))
         && (!values.maximum || (row.currency === 'UAH' && row.amount <= Number(values.maximum)))
-        && (!values.buyer || norm([row.buyer, row.buyerEdrpou].join(' ')).includes(values.buyer))
-        && (taxNumber || !values.supplier || winnerDetails(row).some(winner =>
-          norm([winner.name, winner.edrpou].join(' ')).includes(values.supplier)))
+        && (buyerPair
+          ? buyerKey(row) === buyerPair.buyer && winnerDetails(row).some(winner => supplierKey(winner) === buyerPair.supplier)
+          : (!values.buyer || norm([row.buyer, row.buyerEdrpou].join(' ')).includes(values.buyer))
+            && (taxNumber || !values.supplier || winnerDetails(row).some(winner =>
+              norm([winner.name, winner.edrpou].join(' ')).includes(values.supplier))))
         && (!values.query || norm([row.tenderID, row.title, typeName(row), ...subjectLabels(row), row.cpv].join(' ')).includes(values.query)));
       if (!taxNumber) {
         taxSearch = null;
@@ -451,8 +534,13 @@ const byId = id => document.getElementById(id);
       render();
       refresh();
     });
-    fields.forEach(id => byId(id)?.addEventListener('input', () => {visible = 50; render();}));
+    fields.forEach(id => byId(id)?.addEventListener('input', () => {
+      if (id === 'buyer' || id === 'supplier') buyerPair = null;
+      visible = 50;
+      render();
+    }));
     byId('reset').addEventListener('click', () => {
+      buyerPair = null;
       fields.forEach(id => {
         const field = byId(id);
         if (field) field.value = '';
