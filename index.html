@@ -42,6 +42,11 @@
     #buyer-analysis table{width:100%;min-width:480px}
     #buyer-analysis td,#buyer-analysis th{padding:9px;text-align:left}
     #buyer-analysis button{text-align:left}
+    #buyer-analysis [data-buyer-sort]{height:auto;padding:4px 0;border:0;background:none;color:#0057b7;font:inherit;font-weight:700;white-space:nowrap}
+    #buyer-analysis [data-buyer-sort]::after{content:' ↕';color:var(--muted)}
+    #buyer-analysis [aria-sort="ascending"] button::after{content:' ↑';color:inherit}
+    #buyer-analysis [aria-sort="descending"] button::after{content:' ↓';color:inherit}
+    #buyer-analysis [data-buyer-sort]:focus-visible{outline:2px solid #0057b7;outline-offset:2px}
   </style>
 </head>
 <body>
@@ -84,11 +89,11 @@
     <p id="buyer-analysis-note"></p>
     <div class="buyer-analysis-table">
       <table aria-label="Переможці закупівель замовника">
-        <thead><tr><th scope="col">Переможець</th><th scope="col">Закупівель</th><th scope="col">Суми договорів</th><th scope="col">Частка в грн</th></tr></thead>
+        <thead><tr><th scope="col">Переможець</th><th scope="col"><button type="button" data-buyer-sort="count">Закупівель</button></th><th scope="col"><button type="button" data-buyer-sort="amount" title="Сортувати за сумою в гривнях">Суми договорів</button></th><th scope="col"><button type="button" data-buyer-sort="share">Частка в грн</button></th></tr></thead>
         <tbody id="buyer-analysis-rows"></tbody>
       </table>
     </div>
   </dialog>
-  <script src="./dashboard.js?v=24" defer></script>
+  <script src="./dashboard.js?v=25" defer></script>
 </body>
 </html>

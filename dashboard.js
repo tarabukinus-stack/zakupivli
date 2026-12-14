@@ -251,28 +251,35 @@ const byId = id => document.getElementById(id);
           }
         }
       }
-      const uah = supplier => supplier.amounts.get('UAH') || 0;
-      const ranked = [...suppliers.entries()].sort(([, a], [, b]) =>
-        uah(b) - uah(a) || b.count - a.count || a.winner.name.localeCompare(b.winner.name, 'uk'));
-      return {ranked, unallocated, totalUah: ranked.reduce((sum, [, supplier]) => sum + uah(supplier), 0)};
+      const totalUah = [...suppliers.values()].reduce((sum, supplier) =>
+        sum + (supplier.amounts.get('UAH') ?? 0), 0);
+      return {suppliers, unallocated, totalUah};
+    }
+
+    function compareBuyerRows(a, b, key, direction) {
+      const left = a[key], right = b[key];
+      if (left == null && right != null) return 1;
+      if (right == null && left != null) return -1;
+      return direction * ((left ?? 0) - (right ?? 0))
+        || b.count - a.count || a.name.localeCompare(b.name, 'uk');
     }
 
     function openBuyerAnalysis(record) {
       const key = buyerKey(record);
       const rows = records.filter(row => buyerKey(row) === key);
-      const {ranked, unallocated, totalUah} = summarizeBuyer(rows);
+      const {suppliers, unallocated, totalUah} = summarizeBuyer(rows);
       const dialog = byId('buyer-analysis');
       const period = byId('month').selectedOptions[0].textContent;
       byId('buyer-analysis-title').textContent = record.buyer;
       byId('buyer-analysis-scope').textContent = period + ' · Закупівель: ' + rows.length
-        + ' · Переможців: ' + ranked.length;
-      byId('buyer-analysis-note').textContent = ranked.length
-        ? 'Частки розраховано за сумами договорів у гривнях, прив’язаними до одного переможця.'
+        + ' · Переможців: ' + suppliers.size;
+      byId('buyer-analysis-note').textContent = suppliers.size
+        ? 'Сортування за сумою та частки ґрунтуються на договорах у гривнях, суми яких можна віднести до одного переможця.'
           + (unallocated ? ' Закупівель із сумами без однозначної прив’язки: ' + unallocated + '.' : '')
         : 'У вибраному періоді немає закупівель із визначеним переможцем.';
       const percent = new Intl.NumberFormat('uk-UA', {style:'percent', maximumFractionDigits:1});
       const list = byId('buyer-analysis-rows');
-      list.replaceChildren(...ranked.map(([supplier, item]) => {
+      const entries = Array.from(suppliers, ([supplier, item]) => {
         const row = document.createElement('tr');
         const cell = addCell(row);
         const action = document.createElement('button');
@@ -292,10 +299,35 @@ const byId = id => document.getElementById(id);
         cell.append(action);
         addCell(row, String(item.count));
         addCell(row, [...item.amounts].map(([currency, amount]) => money(amount, currency)).join(' · ') || '—');
-        addCell(row, totalUah > 0 && item.amounts.has('UAH') ? percent.format(item.amounts.get('UAH') / totalUah) : '—');
-        return row;
-      }));
-      list.closest('table').hidden = !ranked.length;
+        const amount = item.amounts.get('UAH');
+        const share = totalUah > 0 && amount != null ? amount / totalUah : null;
+        addCell(row, share == null ? '—' : percent.format(share));
+        return {row, name: action.textContent, count: item.count, amount, share};
+      });
+      const sortButtons = [...dialog.querySelectorAll('[data-buyer-sort]')];
+      let sortKey = 'amount', sortDirection = -1;
+      function showSortedRows() {
+        entries.sort((a, b) => compareBuyerRows(a, b, sortKey, sortDirection));
+        list.replaceChildren(...entries.map(entry => entry.row));
+        for (const button of sortButtons) {
+          const header = button.closest('th');
+          if (button.dataset.buyerSort === sortKey) {
+            header.setAttribute('aria-sort', sortDirection === 1 ? 'ascending' : 'descending');
+          } else {
+            header.removeAttribute('aria-sort');
+          }
+        }
+      }
+      for (const button of sortButtons) {
+        button.onclick = () => {
+          const key = button.dataset.buyerSort;
+          sortDirection = key === sortKey ? -sortDirection : -1;
+          sortKey = key;
+          showSortedRows();
+        };
+      }
+      showSortedRows();
+      list.closest('table').hidden = !suppliers.size;
       dialog.showModal();
     }
 
