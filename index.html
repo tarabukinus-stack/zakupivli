@@ -2,7 +2,32 @@
 <html lang="uk">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0057b7"><title>Закупівлі Запорізької області</title>
+  <meta name="theme-color" content="#0057b7"><script>
+(function(){
+  if(location.protocol!=='https:'&&location.protocol!=='http:')return;
+  const nav=performance.getEntriesByType&&performance.getEntriesByType('navigation')[0];
+  if(nav&&nav.type==='back_forward')return;
+  const url=new URL(location.href), key='_007fresh', now=Date.now(), previous=Number(url.searchParams.get(key));
+  url.searchParams.delete(key);
+  const guard='007-fresh:'+url.pathname;
+  const age=now-previous;
+  if(previous>0&&age>=0&&age<120000){
+    window.__007LaunchVersion=String(previous);
+    try{sessionStorage.removeItem(guard)}catch(e){}
+    try{history.replaceState(history.state,'',url.href)}catch(e){}
+    return;
+  }
+  try{
+    const recent=Number(sessionStorage.getItem(guard));
+    if(recent>0&&now-recent>=0&&now-recent<15000){sessionStorage.removeItem(guard);window.__007LaunchVersion=String(now);return}
+    sessionStorage.setItem(guard,String(now));
+  }catch(e){}
+  window.__007Launching=true;
+  url.searchParams.set(key,String(now));
+  try{location.replace(url.href)}catch(e){window.__007Launching=false}
+})();
+</script>
+<title>Закупівлі Запорізької області</title>
   <style>
     :root{--ink:#112b4b;--muted:#536981;--line:#dbe7f6;--green:#0057b7;--pale:#eaf3ff;--paper:#fff;--bg:#f3f7ff;--amber:#fff4d8}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}header{background:linear-gradient(130deg,#003b81,#0057b7);color:white;padding:30px max(22px,calc((100% - 1300px)/2)) 28px}.brand{font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.76}.head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-top:8px}h1{font-size:clamp(26px,4vw,38px);line-height:1.15;letter-spacing:-.035em;margin:0}.subtitle{color:#e2edff;margin:9px 0 0}.live{white-space:nowrap;border:1px solid #ffffff45;border-radius:999px;padding:7px 12px;font-size:12px}.wrap{max-width:1300px;margin:0 auto;padding:22px}.notice{background:#fff8e8;border:1px solid #f2e5c5;color:#65532a;border-radius:12px;padding:11px 14px;font-size:13px;margin-bottom:16px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}.stat,.panel{background:var(--paper);border:1px solid var(--line);border-radius:14px}.stat{padding:15px 17px}.stat span{display:block;color:var(--muted);font-size:12px}.stat strong{display:block;font-size:23px;letter-spacing:-.03em;margin-top:4px}.panel{overflow:hidden}.filters{padding:16px;display:grid;grid-template-columns:1.15fr .9fr 1.3fr 1.8fr auto;gap:11px;align-items:end;border-bottom:1px solid var(--line)}label{display:block;font-size:11px;color:var(--muted);font-weight:700;margin:0 0 5px}input,select,button{font:inherit}input[type=month],input[type=number],input[type=search],select{width:100%;height:40px;border:1px solid #cbdcf1;background:white;border-radius:9px;padding:0 11px;color:var(--ink);outline:none}input:focus,select:focus{border-color:#0057b7;box-shadow:0 0 0 3px #0057b726}.check{height:40px;display:flex;align-items:center;gap:7px;white-space:nowrap;color:#435148;font-size:13px}.check input{accent-color:var(--green)}button{height:40px;border:0;border-radius:9px;background:var(--green);color:white;padding:0 15px;cursor:pointer;font-weight:650}button:hover{background:#003e88}.tabletop{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 16px;color:var(--muted);font-size:13px}.scroll{overflow-x:auto}table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:77.5rem}th{text-align:left;background:#edf4ff;color:#3b5679;font-size:10px;text-transform:uppercase;letter-spacing:.06em;padding:10px 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}td{padding:13px 12px;border-bottom:1px solid #e6edf8;vertical-align:top;font-size:13px}tbody tr:hover{background:#fff9df}.id{color:#0057b7;font-weight:750;text-decoration:none}.id:hover{text-decoration:underline}.muted,.small{color:var(--muted);font-size:11px}.title{font-weight:650;color:#17365d}.small{display:block;margin-top:4px;max-width:500px}.sum{white-space:nowrap;font-weight:750;font-variant-numeric:tabular-nums}.badge{display:inline-block;border-radius:999px;padding:4px 8px;background:#f0f2f0;color:#59645c;font-size:11px;font-weight:650}.badge.active{background:#e1eeff;color:#0057b7}.badge.pending{background:#fff3d9;color:#805800}.empty{padding:50px 20px;text-align:center;color:var(--muted)}.more{display:block;margin:14px auto 18px;background:white;color:var(--green);border:1px solid #bed3f0}.more:hover{background:var(--pale)}footer{padding:18px 4px 30px;color:var(--muted);font-size:11px}.loading{padding:36px;text-align:center;color:var(--muted)}
     .tender-column{width:11rem}
@@ -79,9 +104,9 @@
     </section>
     <footer>Джерело: відкритий API Prozorro. Область визначається за адресою замовника. Сума — очікувана вартість закупівлі. Сума договору наведена за оприлюдненими договорами. ЄДРПОУ показано, якщо код є в Prozorro.</footer>
   </main>
-  <link rel="stylesheet" href="./company-card.css?v=1">
-  <script src="./company-card.js?v=9" defer></script>
-  <script src="./tender-documents.js?v=11" defer></script>
+  
+  
+  
   <dialog id="buyer-analysis" aria-labelledby="buyer-analysis-title">
     <form method="dialog"><button type="submit">Закрити</button></form>
     <h2 id="buyer-analysis-title"></h2>
@@ -94,6 +119,16 @@
       </table>
     </div>
   </dialog>
-  <script src="./dashboard.js?v=25" defer></script>
+  <script>
+(function(){
+  const launch=()=>{const v=window.__007LaunchVersion||String(Date.now());
+    const loc=(file)=>{const url=new URL(file,location.href);url.searchParams.set('_007fresh',v);return url.href};
+    const css=document.createElement('link');css.rel='stylesheet';css.href=loc('./company-card.css');document.head.append(css);
+    const load=file=>new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=loc(file);s.async=false;s.onload=resolve;s.onerror=reject;document.body.append(s)});
+    (async()=>{for(const file of ['./company-card.js','./tender-documents.js','./dashboard.js'])await load(file)})().catch(()=>{const e=document.querySelector('.live');if(e)e.textContent='Не вдалося завантажити оновлення. Оновіть сторінку.'});
+  };
+  if(window.__007Launching)setTimeout(launch,2500);else launch();
+})();
+</script>
 </body>
 </html>
