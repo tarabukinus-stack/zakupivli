@@ -26,6 +26,55 @@
   url.searchParams.set(key,String(now));
   try{location.replace(url.href)}catch(e){window.__007Launching=false}
 })();
+</script><style>html[data-hub-check] body{visibility:hidden!important}html[data-hub-check]::before{content:"007 HUB — перевірка доступу…";position:fixed;inset:0;display:grid;place-items:center;background:#101a28;color:white;font:600 16px system-ui;z-index:2147483647}</style><script>
+(function(){
+ if(window.__007Launching)return;
+ const project='procurement',hub='https://plan-control-production.up.railway.app/hub/',api=hub+'api/project-launch',storage='007-hub-project:'+project;
+ const root=document.documentElement,match=/^#hub-project=([A-Za-z0-9_-]{43})$/.exec(location.hash);
+ let token=null,expiry=0,active=false,busy=false,lastTouch=0,leaving=false;
+ if(!match){try{const v=JSON.parse(sessionStorage.getItem(storage)||'null');if(v&&/^[A-Za-z0-9_-]{43}$/.test(v.token)&&Number.isFinite(v.expiry)){token=v.token;expiry=v.expiry}}catch(e){}}
+ if(!match&&!token)return;
+ root.setAttribute('data-hub-check','');
+ function leave(){
+  if(leaving)return;leaving=true;active=false;token=null;root.setAttribute('data-hub-check','');
+  try{sessionStorage.removeItem(storage)}catch(e){}location.replace(hub);
+ }
+ async function call(action,value){
+  const res=await fetch(api,{method:'POST',headers:{'Content-Type':'text/plain'},body:project+':'+action+':'+value,credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(!res.ok)throw Error('HUB');return res.json();
+ }
+ async function check(touch=false,shield=false){
+  if(!active||leaving)return;
+  if(shield)root.setAttribute('data-hub-check','');
+  if(busy)return;
+  if(Date.now()>=expiry){leave();return}
+  busy=true;
+  try{const r=await call(touch?'touch':'status',token);if(!r.ok)throw Error('HUB');if(!document.hidden)root.removeAttribute('data-hub-check')}
+  catch(e){leave()}
+  finally{busy=false}
+ }
+ async function init(){
+  try{
+   if(match){
+    try{history.replaceState(history.state,'',location.pathname+location.search)}catch(e){}
+    const r=await call('open',match[1]);
+    if(r.project!==project||!/^[A-Za-z0-9_-]{43}$/.test(r.access)||!Number.isFinite(r.expiresAt)||r.expiresAt<=Date.now())throw Error('HUB');
+    token=r.access;expiry=r.expiresAt;
+    try{sessionStorage.setItem(storage,JSON.stringify({token,expiry}))}catch(e){}
+    active=true;if(!document.hidden)root.removeAttribute('data-hub-check')
+   }else{active=true;await check(false,true)}
+   if(leaving)return;
+   setInterval(()=>{if(!document.hidden)check()},15000);
+   document.addEventListener('visibilitychange',()=>{if(document.hidden)root.setAttribute('data-hub-check','');else check(false,true)});
+   window.addEventListener('pagehide',()=>root.setAttribute('data-hub-check',''));
+   window.addEventListener('pageshow',e=>{if(e.persisted)check(false,true)});
+   for(const event of ['pointerdown','keydown','touchstart','scroll'])document.addEventListener(event,()=>{
+    if(document.hidden||Date.now()-lastTouch<45000)return;lastTouch=Date.now();check(true)
+   },{passive:true});
+  }catch(e){leave()}
+ }
+ init();
+})();
 </script>
 <title>Закупівлі Запорізької області</title>
   <style>
