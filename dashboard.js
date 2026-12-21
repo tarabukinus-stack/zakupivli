@@ -331,6 +331,25 @@ const byId = id => document.getElementById(id);
       dialog.showModal();
     }
 
+    // PRICE receives only the public procurement identifier, never HUB session tokens.
+    function priceLink(record) {
+      const id = String(record.id || '');
+      const ua = String(record.tenderID || '');
+      if (!/^[a-f0-9]{32}$/i.test(id) && !/^UA-\d{4}-\d{2}-\d{2}-\d+-[a-z]+$/i.test(ua)) return null;
+      const url = new URL('https://007-price-production.up.railway.app/');
+      if (/^[a-f0-9]{32}$/i.test(id)) url.searchParams.set('id', id);
+      else url.searchParams.set('ua', ua);
+      url.searchParams.set('from', 'procurement');
+      const anchor = document.createElement('a');
+      anchor.href = url.href;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.className = 'tender-documents-button';
+      anchor.textContent = '007 PRICE · Аналіз цін ↗';
+      anchor.setAttribute('aria-label', 'Аналіз цін у 007 PRICE · ' + ua);
+      return anchor;
+    }
+
     function rowElement(record) {
       const row = document.createElement('tr');
       const idCell = addCell(row);
@@ -345,6 +364,8 @@ const byId = id => document.getElementById(id);
       date.textContent = Number.isFinite(Date.parse(record.createdAt)) ? dayFormat.format(new Date(record.createdAt)) : '';
       idCell.append(link, date);
       appendDocumentsButton(idCell, record);
+      const price = priceLink(record);
+      if (price) idCell.append(price);
       const type = addCell(row, typeName(record), 'title');
       const subjects = subjectLabels(record);
       if (subjects.length) type.title = subjects.join('\n');
@@ -559,6 +580,15 @@ const byId = id => document.getElementById(id);
       }
     }
     if (byId('month')?.tagName === 'SELECT') setupMonths();
+    // Reverse deep-link from PRICE: select the correct month and exact UA filter.
+    const linkedTender = new URLSearchParams(location.search).get('tender') || '';
+    if (/^UA-\d{4}-\d{2}-\d{2}-\d+-[a-z]+$/i.test(linkedTender)) {
+      byId('query').value = linkedTender;
+      const linkedMonth = linkedTender.slice(3, 10);
+      if ([...byId('month').options].some(option => option.value === linkedMonth)) {
+        byId('month').value = linkedMonth;
+      }
+    }
     byId('month')?.addEventListener('change', () => {
       visible = 50;
       loadedMonth = null;
