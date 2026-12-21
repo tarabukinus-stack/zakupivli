@@ -405,18 +405,37 @@ const byId = id => document.getElementById(id);
     function priceLink(record) {
       const id = String(record.id || '');
       const ua = String(record.tenderID || '');
-      if (!/^[a-f0-9]{32}$/i.test(id) && !/^UA-\d{4}-\d{2}-\d{2}-\d+-[a-z]+$/i.test(ua)) return null;
-      const url = new URL('https://007-price-production.up.railway.app/');
-      if (/^[a-f0-9]{32}$/i.test(id)) url.searchParams.set('id', id);
-      else url.searchParams.set('ua', ua);
-      url.searchParams.set('from', 'procurement');
-      const anchor = document.createElement('a');
-      anchor.href = url.href;
-      anchor.target = '_blank';
-      anchor.rel = 'noopener noreferrer';
-      anchor.className = 'tender-documents-button';
-      anchor.textContent = '007 PRICE · Аналіз цін ↗';
-      anchor.setAttribute('aria-label', 'Аналіз цін у 007 PRICE · ' + ua);
+      const identifier=/^[a-f0-9]{32}$/i.test(id)?id:/^UA-\d{4}-\d{2}-\d{2}-\d+-[a-z]+$/i.test(ua)?ua:null;
+      if(!identifier)return null;
+      const hubOrigin='https://plan-control-production.up.railway.app';
+      const url=new URL('/hub/',hubOrigin);url.searchParams.set('price',identifier);
+      const anchor=document.createElement('a');
+      anchor.href=url.href;
+      anchor.className='tender-documents-button';
+      anchor.textContent='007 PRICE · Аналіз цін';
+      anchor.setAttribute('aria-label','Аналіз цін у 007 PRICE · '+ua);
+      anchor.addEventListener('click',event=>{
+        if(window.parent===window)return; // Standalone registry navigates to HUB in the same browser tab.
+        event.preventDefault();
+        const requestId=crypto.randomUUID();
+        let notice=anchor.nextElementSibling;
+        if(!notice||!notice.classList.contains('price-link-status')){
+          notice=document.createElement('small');notice.className='price-link-status small';
+          notice.setAttribute('role','status');anchor.after(notice);
+        }
+        notice.textContent='Відкриваємо PRICE у HUB…';
+        const receive=e=>{
+          if(e.origin!==hubOrigin||e.source!==window.parent||e.data?.type!=='007-hub:price-opened'||e.data.requestId!==requestId)return;
+          clearTimeout(timer);window.removeEventListener('message',receive);
+          notice.textContent=e.data.ok?'':'Немає доступу до PRICE. Зверніться до адміністратора HUB.';
+        };
+        window.addEventListener('message',receive);
+        const timer=setTimeout(()=>{
+          window.removeEventListener('message',receive);
+          notice.textContent='Оновіть сторінку HUB та повторіть спробу.';
+        },4000);
+        window.parent.postMessage({type:'007-hub:open-price',identifier,requestId},hubOrigin);
+      });
       return anchor;
     }
 
@@ -685,3 +704,4 @@ const byId = id => document.getElementById(id);
     initPriceImport();
     refresh();
     setInterval(refresh, 60_000);
+
