@@ -1,5 +1,51 @@
 const byId = id => document.getElementById(id);
     const fields = ['minimum', 'maximum', 'category', 'buyer', 'supplier', 'query', 'statusFilter'];
+    // Keep the localized display separate from numeric comparisons.
+    function amountParts(raw) {
+      const plain = String(raw ?? '').replace(/[\s\u00a0\u202f]/g, '').replace('.', ',');
+      if (!/^\d{0,13}(?:,\d{0,2})?$/.test(plain)) return null;
+      const [whole, cents] = plain.split(',');
+      return {whole, cents};
+    }
+    function formatAmount(raw, fixed = false) {
+      const parts = amountParts(raw);
+      if (!parts) return null;
+      if (!parts.whole && parts.cents === undefined) return '';
+      if (!parts.whole && !parts.cents && fixed) return '';
+      const whole = (parts.whole || '0').replace(/^0+(?=\d)/,'').replace(/\B(?=(\d{3})+(?!\d))/g,' ');
+      return whole + (fixed ? ',' + (parts.cents || '').padEnd(2,'0') : parts.cents === undefined ? '' : ',' + parts.cents);
+    }
+    function parseAmount(raw) {
+      const parts = amountParts(raw);
+      if (!parts || (!parts.whole && !parts.cents)) return null;
+      const value = Number((parts.whole || '0') + '.' + (parts.cents || '0'));
+      return Number.isFinite(value) ? value : null;
+    }
+    function wireAmount(field) {
+      let last = field.value;
+      field.addEventListener('beforeinput', event => {
+        // Backspacing a thousands separator should remove the preceding digit, not get stuck.
+        if (field.selectionStart !== field.selectionEnd) return;
+        const i=field.selectionStart;
+        if(event.inputType==='deleteContentBackward' && field.value[i-1]===' ')field.setSelectionRange(i-2,i);
+        if(event.inputType==='deleteContentForward' && field.value[i]===' ')field.setSelectionRange(i,i+2);
+        last=field.value;
+      });
+      field.addEventListener('input', () => {
+        const raw=field.value, pos=field.selectionStart;
+        const formatted=formatAmount(raw);
+        if(formatted===null){field.value=last;return}
+        const after=raw.slice(pos).replace(/\s/g,'').length;
+        field.value=formatted;last=formatted;
+        let cursor=formatted.length,remaining=after;
+        while(cursor>0 && remaining>0){cursor--;if(formatted[cursor]!==' ')remaining--}
+        field.setSelectionRange(cursor,cursor);
+      });
+      field.addEventListener('blur', () => {
+        const formatted=formatAmount(field.value,true);
+        if(formatted!==null)field.value=last=formatted;
+      });
+    }
     const categoryNames = {
       "14": "Гірнича продукція, неблагородні метали та супутня продукція",
       "15": "Продукти харчування, напої, тютюн та супутня продукція",
@@ -509,12 +555,14 @@ const byId = id => document.getElementById(id);
     }
     function render() {
       const values = Object.fromEntries(fields.map(id => [id, norm(byId(id)?.value)]));
+      const minimum = parseAmount(byId('minimum')?.value);
+      const maximum = parseAmount(byId('maximum')?.value);
       const taxNumber = !buyerPair && /^\d{10}$/.test(values.supplier) ? values.supplier : '';
       const candidates = records.filter(row =>
         (!values.statusFilter || norm(row.status) === values.statusFilter)
         && (!values.category || categories(row).includes(values.category))
-        && (!values.minimum || (row.currency === 'UAH' && row.amount >= Number(values.minimum)))
-        && (!values.maximum || (row.currency === 'UAH' && row.amount <= Number(values.maximum)))
+        && (minimum === null || (row.currency === 'UAH' && row.amount >= minimum))
+        && (maximum === null || (row.currency === 'UAH' && row.amount <= maximum))
         && (buyerPair
           ? buyerKey(row) === buyerPair.buyer && winnerDetails(row).some(winner => supplierKey(winner) === buyerPair.supplier)
           : (!values.buyer || norm([row.buyer, row.buyerEdrpou].join(' ')).includes(values.buyer))
@@ -686,6 +734,7 @@ const byId = id => document.getElementById(id);
       render();
       refresh();
     });
+    ['minimum','maximum'].forEach(id => wireAmount(byId(id)));
     fields.forEach(id => byId(id)?.addEventListener('input', () => {
       if (id === 'buyer' || id === 'supplier') buyerPair = null;
       visible = 50;
@@ -704,4 +753,5 @@ const byId = id => document.getElementById(id);
     initPriceImport();
     refresh();
     setInterval(refresh, 60_000);
+
 
