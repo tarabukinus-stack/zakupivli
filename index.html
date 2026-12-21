@@ -89,6 +89,7 @@
     select.status-filter{width:100%;min-width:8rem;height:32px;padding:0 6px;border:1px solid transparent;background:transparent;color:inherit;font:inherit;text-transform:uppercase;cursor:pointer}select.status-filter:hover,select.status-filter:focus-visible{background:#fff;border-color:var(--line)}select.status-filter option{text-transform:none;color:var(--ink)}
     header{border-bottom:6px solid #ffd700}.live{background:#ffd700;border-color:#ffd700;color:#112b4b;font-weight:700}.stat:has(#month){border-color:#dec449;background:#fff9dd}
     .stat #month{width:100%;margin-top:4px;color:var(--ink);font-weight:650;cursor:pointer}
+    .price-summary{margin-top:8px;padding:5px 6px;border:1px solid #bcd3ee;border-radius:6px;background:#f5f9ff;font-size:11px;white-space:normal;overflow-wrap:anywhere}.price-summary summary{cursor:pointer;color:#0057b7;font-weight:700}.price-check{display:grid;gap:4px;padding:5px 0;border-top:1px solid #dbe7f6}.price-check a{color:#0057b7}.price-check small{color:#536981}.price-signal{color:#536981}.price-signal.attention{color:#9a5200;font-weight:750;background:#fff4d8;padding:3px;border-radius:4px}
     .tender-documents-button{display:block;margin-top:5px;height:auto;padding:2px 0;background:none;color:#0057b7;font-size:12px;text-decoration:underline;text-underline-offset:2px}
     .tender-documents-button:hover{background:none;color:#003e88}
     .tender-documents-button:focus-visible{outline:2px solid #0057b7;outline-offset:2px}
@@ -125,7 +126,7 @@
 </head>
 <body>
   <header><div class="brand">Публічні дані · Prozorro</div><div class="head"><div><h1>Закупівлі Запорізької області</h1><p class="subtitle">Усі категорії · з 1 січня 2026 року · щоденне оновлення</p></div><div class="live" id="updated">Завантажую дані…</div></div></header>
-  <main class="wrap">
+  <main class="wrap"><div id="priceImportNotice" class="notice" role="status" hidden></div>
     
     <section class="stats"><div class="stat"><span>Закупівель за фільтром</span><strong id="count">—</strong></div><div class="stat"><span>Загальна очікувана сума</span><strong id="total">—</strong></div><div class="stat"><label for="month">Період</label><select id="month" aria-label="Період закупівель"></select></div></section>
     <section class="panel">
