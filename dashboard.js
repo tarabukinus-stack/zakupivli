@@ -485,6 +485,23 @@ const byId = id => document.getElementById(id);
       return anchor;
     }
 
+    // Carry only the public tender identifier; HUB authorizes FINANCE after PIN.
+    function financeLink(record) {
+      const id=String(record.id||''), ua=String(record.tenderID||'');
+      const identifier=/^[a-f0-9]{32}$/i.test(id)?id:/^UA-\d{4}-\d{2}-\d{2}-\d{6}-[a-z]$/i.test(ua)?ua:null;
+      if(!identifier)return null;
+      const url=new URL('/hub/','https://plan-control-production.up.railway.app');
+      url.searchParams.set('finance',identifier);
+      const link=document.createElement('a');
+      link.href=url.href;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.className='tender-documents-button';
+      link.textContent='007 FINANCE · Фінанси';
+      link.setAttribute('aria-label','Відкрити в 007 FINANCE · '+(ua||id));
+      return link;
+    }
+
     function rowElement(record) {
       const row = document.createElement('tr');
       const idCell = addCell(row);
@@ -501,6 +518,8 @@ const byId = id => document.getElementById(id);
       appendDocumentsButton(idCell, record);
       const price = priceLink(record);
       if (price) idCell.append(price);
+      const finance=financeLink(record);
+      if (finance) idCell.append(finance);
       appendPriceResults(idCell, record);
       const type = addCell(row, typeName(record), 'title');
       const subjects = subjectLabels(record);

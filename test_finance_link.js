@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const code=fs.readFileSync(__dirname+'/dashboard.js','utf8');
+const section=code.slice(code.indexOf('function financeLink('),code.indexOf('function rowElement('));
+const ctx=vm.createContext({URL,document:{createElement:()=>({setAttribute(k,v){this[k]=v}})}});
+vm.runInContext(section,ctx);
+const id='8a6aa102ac134a69896cb0776ba84570',ua='UA-2026-12-22-000234-a';
+const link=ctx.financeLink({id,tenderID:ua});
+assert.equal(link.href,'https://plan-control-production.up.railway.app/hub/?finance='+id);
+assert.equal(link.target,'_blank');
+assert.equal(link.rel,'noopener noreferrer');
+assert.match(link['aria-label'],new RegExp(ua));
+assert.equal(new URL(ctx.financeLink({tenderID:ua}).href).searchParams.get('finance'),ua);
+assert.equal(ctx.financeLink({id:'javascript:alert(1)',tenderID:'n/a'}),null);
+assert.match(code,/const finance=financeLink\(record\);\s+if \(finance\) idCell\.append\(finance\)/);
+console.log('Procurement Finance button tests passed');
