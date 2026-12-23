@@ -2,6 +2,25 @@
 <html lang="uk">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Permit natural scrolling on touch screens without changing document scale. */
+@media (any-pointer: coarse) {
+  :where(html, body, *) { touch-action: pan-x pan-y; }
+}
+</style>
+<script>
+(() => {
+  // Safari emits proprietary page pinch events; leave other input modes alone.
+  const touchInput = matchMedia('(any-pointer: coarse)');
+  const preventTouchZoom = event => {
+    if (touchInput.matches && event.cancelable) event.preventDefault();
+  };
+  for (const kind of ['gesturestart', 'gesturechange']) {
+    document.addEventListener(kind, preventTouchZoom, {capture: true, passive: false});
+  }
+})();
+</script>
+
   <meta name="theme-color" content="#0057b7"><script>
 (function(){
   if(location.protocol!=='https:'&&location.protocol!=='http:')return;
