@@ -127,10 +127,12 @@
     panel.setAttribute('aria-labelledby', 'tender-documents-heading');
     panel.innerHTML = '<div class="company-dialog-head"><h2 id="tender-documents-heading"></h2>'
       + '<form method="dialog"><button type="submit" autofocus aria-label="Закрити">×</button></form></div>'
+      + '<div data-payment-reference hidden><p data-payment-scope>Суми охоплюють платежі між платником і одержувачем за вибраний рік. Серед них можуть бути платежі за іншими договорами. Загальна сума не є підтвердженою оплатою за цією закупівлею.</p>'
+      + '<p class="small"><span data-payment-year></span><span data-payment-filters></span></p>'
+      + '<p data-payment-finance hidden></p>'
+      + '<p><a data-007-search href="https://007.org.ua/search" target="_blank" rel="noopener noreferrer">Відкрити пошук 007.org.ua</a></p></div>'
       + '<p class="tender-documents-status" role="status"></p><div data-document-groups></div>'
-      + '<p><a data-tender-source target="_blank" rel="noopener noreferrer">Відкрити закупівлю в Prozorro</a></p>'
-      + '<div data-payment-reference hidden><p class="small" data-payment-filters></p>'
-      + '<p><a data-007-search href="https://007.org.ua/search" target="_blank" rel="noopener noreferrer">Відкрити пошук 007.org.ua</a></p></div>';
+      + '<p><a data-tender-source target="_blank" rel="noopener noreferrer">Відкрити закупівлю в Prozorro</a></p>';
     panel.addEventListener('click', event => { if (event.target === panel) panel.close(); });
     panel.addEventListener('close', () => {
       request++;
@@ -373,18 +375,18 @@
       message.textContent = '';
       try {
         const xlsx = await loadExcel();
-        const rows = [['ID трансакції 007','Дата','Платник','Одержувач','Сума, грн','Призначення платежу','Зв’язок із договором']];
+        const rows = [['ID трансакції 007','Дата','Платник','Одержувач','Сума, грн','Призначення платежу','Непідтверджений зв’язок із договором']];
         for (const payment of payments) {
           rows.push([payment.id,payment.date,payment.payer,payment.recipient,payment.amountCents / 100,
-            payment.purpose,payment.reference ? 'Збіг за призначенням платежу' : 'Платіж між сторонами']);
+            payment.purpose,payment.reference ? 'Можливий збіг за призначенням' : 'Платіж між сторонами']);
         }
         const sheet = xlsx.utils.aoa_to_sheet(rows);
         sheet['!cols'] = [20,13,42,42,16,75,30].map(wch => ({wch}));
         sheet['!autofilter'] = {ref:sheet['!ref']};
         const book = xlsx.utils.book_new();
-        xlsx.utils.book_append_sheet(book,sheet,'Оплати 007');
+        xlsx.utils.book_append_sheet(book,sheet,'Платежі між сторонами');
         const tenderNumber = String(record.tenderID || 'закупівля').replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ0-9-]/g,'_');
-        xlsx.writeFile(book,'Оплати_007_' + tenderNumber + '_' + paymentYear + '.xlsx',{compression:true});
+        xlsx.writeFile(book,'Платежі_між_сторонами_007_' + tenderNumber + '_' + paymentYear + '.xlsx',{compression:true});
       } catch {
         message.textContent = 'Не вдалося сформувати Excel. Спробуйте ще раз.';
       } finally {
@@ -396,12 +398,12 @@
     return controls;
   }
 
-  async function openPayments(record, button, winner) {
+  async function openPayments(record, button, winner, financeLink) {
     dialog ||= buildDialog();
     opener = button;
     const current = ++request;
     const stillOpen = () => current === request && dialog.open;
-    dialog.querySelector('h2').textContent = 'Оплати за договором · ' + winner.name;
+    dialog.querySelector('h2').textContent = 'Платежі між сторонами · ' + winner.name;
     const source = dialog.querySelector('[data-tender-source]');
     source.hidden = true;
     const reference = dialog.querySelector('[data-payment-reference]');
@@ -409,7 +411,17 @@
     const alternative = reference.querySelector('[data-007-search]');
     alternative.href = search007;
     alternative.textContent = 'Відкрити 007.org.ua';
-    filters.textContent = 'Бюджетний рік: ' + paymentYear;
+    const year = reference.querySelector('[data-payment-year]');
+    year.textContent = 'Період пошуку: ' + paymentYear + ' рік.';
+    filters.textContent = '';
+    const finance = reference.querySelector('[data-payment-finance]');
+    finance.replaceChildren();
+    finance.hidden = !financeLink;
+    if (financeLink) {
+      financeLink.textContent = 'Перевірити підтверджені оплати за договором у 007 FINANCE ↗';
+      financeLink.setAttribute('aria-label', financeLink.textContent + ' · ' + (record.tenderID || record.id));
+      finance.append(financeLink);
+    }
     reference.hidden = false;
     const status = dialog.querySelector('[role="status"]');
     const container = dialog.querySelector('[data-document-groups]');
@@ -436,7 +448,7 @@
       alternative.href = yearlyLink;
       alternative.textContent = 'Запустити пошук у 007 за ' + paymentYear + ' рік';
     }
-    filters.textContent = paymentYear + ' · Платник — ' + (payerCode || record.buyer || 'код відсутній')
+    filters.textContent = ' · Платник — ' + (payerCode || record.buyer || 'код відсутній')
       + ' · Одержувач — ' + (recipientCode || winner.name);
     if (!/^\d{8}$/.test(payerCode)) {
       status.textContent = 'У закупівлі відсутній код платника.';
@@ -452,9 +464,10 @@
     const key = companyCode || 'name:' + paymentName(winner.name);
     const rows = data?.year === paymentYear && data.groups ? data.groups[key] : undefined;
     if (!Array.isArray(rows)) {
-      status.textContent = 'Дані 007 для цієї пари ще оновлюються. Пошук на 007.org.ua доступний за посиланням нижче.';
+      status.textContent = 'Дані 007 для цієї пари ще оновлюються. Можна відкрити пошук на 007.org.ua.';
       return;
     }
+    year.textContent = 'Бюджетний рік знімка 007: ' + data.year + '.';
     if (!rows.length) {
       status.textContent = 'У даних 007 за ' + paymentYear + ' рік платежів між цими сторонами не знайдено.';
       return;
@@ -465,11 +478,11 @@
     }));
     const matches = payments.filter(payment => payment.reference);
     const others = payments.filter(payment => !payment.reference);
-    status.textContent = 'Дані 007 · ' + payments.length + ' · ' + currency007.format(
-      payments.reduce((total,payment) => total + payment.amountCents,0) / 100) + ' між сторонами за ' + paymentYear + ' рік.';
+    status.textContent = 'Платежі між сторонами: ' + payments.length + ' · ' + currency007.format(
+      payments.reduce((total,payment) => total + payment.amountCents,0) / 100) + ' за ' + paymentYear + ' рік.';
     container.append(excelButton(payments,record));
-    if (matches.length) container.append(paymentGroup('Збіг за призначенням платежу',matches));
-    if (others.length) container.append(paymentGroup('Платежі між сторонами',others));
+    if (matches.length) container.append(paymentGroup('Можливий зв’язок із договором за призначенням платежу',matches));
+    if (others.length) container.append(paymentGroup('Інші платежі між сторонами',others));
   }
 
   window.procurementDocuments = {open, openPayments};

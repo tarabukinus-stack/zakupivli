@@ -255,10 +255,10 @@ const byId = id => document.getElementById(id);
         const payments = document.createElement('button');
         payments.type = 'button';
         payments.className = 'payments-button';
-        payments.textContent = 'Оплати за договором';
+        payments.textContent = 'Платежі між сторонами';
         payments.setAttribute('aria-haspopup', 'dialog');
-        payments.setAttribute('aria-label', 'Оплати за договором · ' + winner.name);
-        payments.addEventListener('click', () => window.procurementDocuments.openPayments(record, payments, winner));
+        payments.setAttribute('aria-label', 'Платежі між сторонами · ' + winner.name);
+        payments.addEventListener('click', () => window.procurementDocuments.openPayments(record, payments, winner, financeLink(record)));
         item.append(payments);
       }
       return canCheckFop ? showFopProfile : null;
