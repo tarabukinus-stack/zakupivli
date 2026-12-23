@@ -132,7 +132,8 @@
       + '<p data-payment-finance hidden></p>'
       + '<p><a data-007-search href="https://007.org.ua/search" target="_blank" rel="noopener noreferrer">Відкрити пошук 007.org.ua</a></p></div>'
       + '<p class="tender-documents-status" role="status"></p><div data-document-groups></div>'
-      + '<p><a data-tender-source target="_blank" rel="noopener noreferrer">Відкрити закупівлю в Prozorro</a></p>';
+      + '<p><a data-tender-source target="_blank" rel="noopener noreferrer">Відкрити закупівлю в Prozorro</a></p>'
+      + '<p data-card-reference hidden><a data-tender-card target="_blank" rel="noopener noreferrer">Картка закупівлі ↗</a></p>';
     panel.addEventListener('click', event => { if (event.target === panel) panel.close(); });
     panel.addEventListener('close', () => {
       request++;
@@ -227,6 +228,20 @@
     else status.textContent = container.firstElementChild ? '' : 'У деталях договору немає доступних публічних файлів.';
   }
 
+  function setProcurementCard(record) {
+    const entry = dialog.querySelector('[data-card-reference]');
+    const card = entry.querySelector('[data-tender-card]');
+    entry.hidden = true;
+    card.removeAttribute('href');
+    const uuid = typeof record?.id === 'string' && /^[a-f0-9]{32}$/i.test(record.id)
+      ? record.id.toLowerCase() : null;
+    if (!uuid) return;
+    const url = new URL('/hub/', 'https://plan-control-production.up.railway.app');
+    url.searchParams.set('procurement_card', uuid);
+    card.href = url.href;
+    entry.hidden = false;
+  }
+
   async function open(record, button, winner, contractOnly = false) {
     dialog ||= buildDialog();
     opener = button;
@@ -238,6 +253,7 @@
     source.href = 'https://prozorro.gov.ua/uk/tender/' + encodeURIComponent(record.tenderID);
     source.textContent = 'Відкрити закупівлю в Prozorro';
     source.hidden = false;
+    setProcurementCard(record);
     dialog.querySelector('[data-payment-reference]').hidden = true;
     const status = dialog.querySelector('[role="status"]');
     const container = dialog.querySelector('[data-document-groups]');
@@ -406,6 +422,7 @@
     dialog.querySelector('h2').textContent = 'Платежі між сторонами · ' + winner.name;
     const source = dialog.querySelector('[data-tender-source]');
     source.hidden = true;
+    setProcurementCard(null);
     const reference = dialog.querySelector('[data-payment-reference]');
     const filters = reference.querySelector('[data-payment-filters]');
     const alternative = reference.querySelector('[data-007-search]');
