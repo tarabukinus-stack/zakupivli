@@ -798,3 +798,22 @@ const byId = id => document.getElementById(id);
     setInterval(refresh, 60_000);
 
 
+
+    const HUB_VIEW_ORIGIN='https://plan-control-production.up.railway.app';
+    function sendRegistryView(){
+      if(window.parent===window)return;
+      const view=Object.fromEntries([...fields,'month'].map(id=>[id,String(byId(id)?.value||'')]));
+      window.parent.postMessage({type:'007-hub:tab-view',view},HUB_VIEW_ORIGIN);
+    }
+    fields.forEach(id=>{byId(id)?.addEventListener('input',()=>setTimeout(sendRegistryView,0));byId(id)?.addEventListener('change',()=>setTimeout(sendRegistryView,0));});
+    byId('month')?.addEventListener('change',()=>setTimeout(sendRegistryView,0));
+    byId('reset')?.addEventListener('click',()=>setTimeout(sendRegistryView,0));
+    window.addEventListener('message',async e=>{
+      if(window.parent===window||e.origin!==HUB_VIEW_ORIGIN||e.source!==window.parent||e.data?.type!=='007-hub:restore-view'||!e.data.view)return;
+      const v=e.data.view,month=byId('month');
+      if(month&&typeof v.month==='string'&&[...month.options].some(o=>o.value===v.month)){month.value=v.month;loadedMonth=null;records=[]}
+      buyerPair=null;
+      await refresh();
+      for(const id of fields){const el=byId(id);if(!el||typeof v[id]!=='string'||v[id].length>100)continue;if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===v[id]))continue;el.value=v[id];}
+      visible=50;render();
+    });
