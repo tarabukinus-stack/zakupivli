@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-24T05:00:12.812Z",
-  "lastCompleteAt": "2026-12-23T04:59:04.394Z",
+  "generatedAt": "2026-12-24T05:03:10.075Z",
+  "lastCompleteAt": "2026-12-24T05:00:02.281Z",
   "archiveCutoff": 1767218400000,
   "archiveCursor": null,
   "archiveComplete": true,
-  "collecting": true,
+  "collecting": false,
   "source": "Prozorro public API",
   "months": [
     "2026-01",
