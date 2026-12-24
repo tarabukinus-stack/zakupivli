@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths: ['scripts/collect.mjs', '.github/workflows/update-procurement.yml']
   schedule:
-    - cron: '17 4 * * *'
-    - cron: '37 */4 * * *'
+    - cron: '17 */4 * * *'
+    - cron: '37 2 * * *'
   workflow_dispatch:
     inputs:
       start_date:
@@ -42,5 +42,5 @@ jobs:
         env:
           START_DATE: ${{ github.event.inputs.start_date || '2026-01-01' }}
           PUBLISH_PROGRESS: '1'
-          SYNC_MODE: ${{ github.event.schedule == '17 4 * * *' && 'recent' || 'archive' }}
+          SYNC_MODE: ${{ (github.event.schedule == '37 2 * * *' || github.event_name == 'workflow_dispatch') && 'archive' || 'recent' }}
         run: node scripts/collect.mjs
