@@ -738,7 +738,14 @@ const byId = id => document.getElementById(id);
     }
     if (byId('month')?.tagName === 'SELECT') setupMonths();
     // Reverse deep-link from PRICE: select the correct month and exact UA filter.
-    const linkedTender = new URLSearchParams(location.search).get('tender') || '';
+    const linkedFilters = new URLSearchParams(location.search);
+    const linkedTender = linkedFilters.get('tender') || '';
+    if (!linkedTender) {
+      for (const name of ['buyer','supplier']) {
+        const code=linkedFilters.get(name)||'';
+        if (/^\d{8}$/.test(code)&&byId(name))byId(name).value=code;
+      }
+    }
     if (/^UA-\d{4}-\d{2}-\d{2}-\d+-[a-z]+$/i.test(linkedTender)) {
       byId('query').value = linkedTender;
       const linkedMonth = linkedTender.slice(3, 10);
