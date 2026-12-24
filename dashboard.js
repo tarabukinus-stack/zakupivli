@@ -427,6 +427,17 @@ const byId = id => document.getElementById(id);
       window.addEventListener('message',receive);
       sender.postMessage({type:'007-price:ready',nonce},PRICE_ORIGIN);
     }
+    const hubPriceImports=new Map();
+    window.addEventListener('message',event=>{
+      const msg=event.data,hubOrigin='https://plan-control-production.up.railway.app';
+      if(window.parent===window||event.source!==window.parent||event.origin!==hubOrigin||msg?.type!=='007-hub:price-import-result'||typeof msg.nonce!=='string'||!(/^[a-f0-9-]{36}$/i.test(msg.nonce)))return;
+      const expected=new URLSearchParams(location.search).get('tender');
+      if(!PRICE_UA.test(expected||'')||typeof msg.result?.tenderId!=='string'||msg.result.tenderId.toLowerCase()!==expected.toLowerCase())return;
+      let ok=hubPriceImports.get(msg.nonce);
+      if(ok===undefined){ok=!!savePriceResult(msg.result);hubPriceImports.set(msg.nonce,ok);if(hubPriceImports.size>100)hubPriceImports.delete(hubPriceImports.keys().next().value);
+        byId('priceImportNotice').hidden=false;byId('priceImportNotice').textContent=ok?'Результат PRICE збережено у цьому браузері.':'Не вдалося зберегти результат PRICE.';render();}
+      event.source.postMessage({type:'007-hub:price-import-ack',nonce:msg.nonce,ok},hubOrigin);
+    });
     window.addEventListener('storage',e=>{if(e.key===PRICE_STORAGE){priceResults=readPriceResults();render();}});
     function appendPriceResults(cell, record){
       const results=priceResults.filter(x=>x.tenderId.toLowerCase()===String(record.tenderID||'').toLowerCase());
@@ -494,11 +505,17 @@ const byId = id => document.getElementById(id);
       url.searchParams.set('finance',identifier);
       const link=document.createElement('a');
       link.href=url.href;
-      link.target='_blank';
-      link.rel='noopener noreferrer';
       link.className='tender-documents-button';
       link.textContent='007 FINANCE · Фінанси';
       link.setAttribute('aria-label','Відкрити в 007 FINANCE · '+(ua||id));
+      link.addEventListener('click',event=>{
+        if(window.parent===window)return;
+        event.preventDefault();const hubOrigin='https://plan-control-production.up.railway.app',requestId=crypto.randomUUID();
+        const receive=e=>{if(e.origin!==hubOrigin||e.source!==window.parent||e.data?.type!=='007-hub:finance-opened'||e.data.requestId!==requestId)return;
+          clearTimeout(timer);window.removeEventListener('message',receive);if(e.data.ok){link.textContent='✓ 007 FINANCE · Фінанси'}else alert('Немає доступу до FINANCE.');};
+        window.addEventListener('message',receive);const timer=setTimeout(()=>{window.removeEventListener('message',receive);alert('Оновіть HUB та повторіть спробу.');},4000);
+        window.parent.postMessage({type:'007-hub:open-finance',identifier,requestId},hubOrigin);
+      });
       return link;
     }
 
