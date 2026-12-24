@@ -378,7 +378,9 @@ const byId = id => document.getElementById(id);
     }
 
     const PRICE_ORIGIN='https://007-price-production.up.railway.app';
-    const PRICE_STORAGE='007-registry-price-v1';
+    const LEGACY_PRICE_STORAGE='007-registry-price-v1';
+    const priceStorageKey=owner=>owner?.principal?'007-registry-price.user.v2:'+owner.principal:null;
+    let activePriceStorage=priceStorageKey(window.__007VerifiedOwner);
     const PRICE_UA=/^UA-\d{4}-\d{2}-\d{2}-\d+-[a-z]+$/i;
     const priceDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v));
     const priceText=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
@@ -402,12 +404,26 @@ const byId = id => document.getElementById(id);
       return {tenderId:v.tenderId.toUpperCase().replace(/-[A-Z]+$/,m=>m.toLowerCase()),name:v.name,unit:v.unit,targetDate:v.targetDate,
         vat:v.vat,contract:v.contract,median:v.median,quantity:v.quantity,sample:v.sample,kind:v.kind,sources,deviation,savedAt:typeof v.savedAt==='string'&&Number.isFinite(Date.parse(v.savedAt))?v.savedAt:new Date().toISOString()};
     }
-    function readPriceResults(){try{const v=JSON.parse(localStorage.getItem(PRICE_STORAGE)||'[]');return Array.isArray(v)?v.map(validatePriceResult).filter(Boolean).slice(0,500):[]}catch{return []}}
+    function readPriceResults(){if(!activePriceStorage)return [];try{const v=JSON.parse(localStorage.getItem(activePriceStorage)||'[]');return Array.isArray(v)?v.map(validatePriceResult).filter(Boolean).slice(0,500):[]}catch{return []}}
     let priceResults=readPriceResults();
+    function updatePriceOwner(){
+      const key=priceStorageKey(window.__007VerifiedOwner);
+      if(key!==activePriceStorage){activePriceStorage=key;priceResults=readPriceResults();render()}
+      try{byId('legacyRegistryImport').hidden=!(window.__007VerifiedOwner?.canImportLegacy&&key&&!localStorage.getItem(key)&&localStorage.getItem(LEGACY_PRICE_STORAGE))}catch{}
+    }
+    window.addEventListener('007-hub:storage-owner',updatePriceOwner);
+    byId('legacyRegistryImport').onclick=()=>{
+      if(!window.__007VerifiedOwner?.canImportLegacy||!activePriceStorage)return;
+      try{if(localStorage.getItem(activePriceStorage)||!localStorage.getItem(LEGACY_PRICE_STORAGE))return;
+       if(!confirm('Імпортувати старі спільні результати PRICE у ваш обліковий запис? Старі дані не видаляються.'))return;
+       const v=JSON.parse(localStorage.getItem(LEGACY_PRICE_STORAGE)||'[]');if(!Array.isArray(v))return;
+       localStorage.setItem(activePriceStorage,JSON.stringify(v.map(validatePriceResult).filter(Boolean).slice(0,500)));priceResults=readPriceResults();byId('legacyRegistryImport').hidden=true;render()
+      }catch{}
+    };
     function savePriceResult(v){
-      const clean=validatePriceResult(v);if(!clean)return false;
+      const clean=validatePriceResult(v);if(!clean||!activePriceStorage)return false;
       const rows=readPriceResults().filter(x=>!(x.tenderId===clean.tenderId&&x.name===clean.name&&x.unit===clean.unit&&x.kind===clean.kind&&x.vat===clean.vat&&x.targetDate===clean.targetDate));
-      rows.unshift(clean);try{localStorage.setItem(PRICE_STORAGE,JSON.stringify(rows.slice(0,500)));priceResults=rows.slice(0,500);return true}catch{return false}
+      rows.unshift(clean);try{localStorage.setItem(activePriceStorage,JSON.stringify(rows.slice(0,500)));priceResults=rows.slice(0,500);return true}catch{return false}
     }
     function initPriceImport(){
       const q=new URLSearchParams(location.search),nonce=q.get('priceImport'),expected=q.get('tender');
@@ -431,6 +447,7 @@ const byId = id => document.getElementById(id);
     window.addEventListener('message',event=>{
       const msg=event.data,hubOrigin='https://plan-control-production.up.railway.app';
       if(window.parent===window||event.source!==window.parent||event.origin!==hubOrigin||msg?.type!=='007-hub:price-import-result'||typeof msg.nonce!=='string'||!(/^[a-f0-9-]{36}$/i.test(msg.nonce)))return;
+      if(!activePriceStorage)return; // The parent retries until the verified workspace is ready.
       const expected=new URLSearchParams(location.search).get('tender');
       if(!PRICE_UA.test(expected||'')||typeof msg.result?.tenderId!=='string'||msg.result.tenderId.toLowerCase()!==expected.toLowerCase())return;
       let ok=hubPriceImports.get(msg.nonce);
@@ -438,7 +455,7 @@ const byId = id => document.getElementById(id);
         byId('priceImportNotice').hidden=false;byId('priceImportNotice').textContent=ok?'Результат PRICE збережено у цьому браузері.':'Не вдалося зберегти результат PRICE.';render();}
       event.source.postMessage({type:'007-hub:price-import-ack',nonce:msg.nonce,ok},hubOrigin);
     });
-    window.addEventListener('storage',e=>{if(e.key===PRICE_STORAGE){priceResults=readPriceResults();render();}});
+    window.addEventListener('storage',e=>{if(e.key===activePriceStorage&&activePriceStorage){priceResults=readPriceResults();render();}});
     function appendPriceResults(cell, record){
       const results=priceResults.filter(x=>x.tenderId.toLowerCase()===String(record.tenderID||'').toLowerCase());
       if(!results.length)return;
@@ -799,7 +816,7 @@ const byId = id => document.getElementById(id);
       render();
     });
     byId('more').addEventListener('click', () => {visible += 50; render();});
-    initPriceImport();
+    updatePriceOwner();initPriceImport();
     refresh();
     setInterval(refresh, 60_000);
 
