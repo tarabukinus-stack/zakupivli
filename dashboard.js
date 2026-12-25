@@ -536,6 +536,29 @@ const byId = id => document.getElementById(id);
       return link;
     }
 
+    // Pass only a public identifier; the HUB enforces project access and
+    // verifies the tender again before adding it to the existing draft.
+    function requestsLink(record) {
+      const id=String(record.id||''),ua=String(record.tenderID||'');
+      const identifier=/^[a-f0-9]{32}$/i.test(id)?id:/^UA-\d{4}-\d{2}-\d{2}-\d{6}-[a-z]$/i.test(ua)?ua:null;
+      if(!identifier)return null;
+      const hubOrigin='https://plan-control-production.up.railway.app';
+      const url=new URL('/hub/',hubOrigin);url.searchParams.set('requests',identifier);
+      const link=document.createElement('a');link.href=url.href;
+      link.className='tender-documents-button';link.textContent='Зробити запит';
+      link.setAttribute('aria-label','Зробити запит · '+(ua||id));
+      link.addEventListener('click',event=>{
+        if(window.parent===window)return;
+        event.preventDefault();const requestId=crypto.randomUUID();
+        const receive=e=>{if(e.origin!==hubOrigin||e.source!==window.parent||e.data?.type!=='007-hub:requests-opened'||e.data.requestId!==requestId)return;
+          clearTimeout(timer);window.removeEventListener('message',receive);if(!e.data.ok)alert('Немає доступу до 007 Запити.');};
+        window.addEventListener('message',receive);const timer=setTimeout(()=>{window.removeEventListener('message',receive);alert('Оновіть HUB та повторіть спробу.');},5000);
+        window.parent.postMessage({type:'007-hub:open-requests',identifier,requestId},hubOrigin);
+      });
+      return link;
+    }
+    window.procurementRequestsLink=requestsLink;
+
     function rowElement(record) {
       const row = document.createElement('tr');
       const idCell = addCell(row);
@@ -560,6 +583,7 @@ const byId = id => document.getElementById(id);
       if (price) idCell.append(price);
       const finance=financeLink(record);
       if (finance) idCell.append(finance);
+      const requests=requestsLink(record);if(requests)idCell.append(requests);
       appendPriceResults(idCell, record);
       const type = addCell(row, typeName(record), 'title');
       const subjects = subjectLabels(record);

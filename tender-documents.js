@@ -133,7 +133,8 @@
       + '<p><a data-007-search href="https://007.org.ua/search" target="_blank" rel="noopener noreferrer">Відкрити пошук 007.org.ua</a></p></div>'
       + '<p class="tender-documents-status" role="status"></p><div data-document-groups></div>'
       + '<p><a data-tender-source target="_blank" rel="noopener noreferrer">Відкрити закупівлю в Prozorro</a></p>'
-      + '<p data-card-reference hidden><a data-tender-card target="_blank" rel="noopener noreferrer">Картка закупівлі ↗</a></p>';
+      + '<p data-card-reference hidden><a data-tender-card target="_blank" rel="noopener noreferrer">Картка закупівлі ↗</a></p>'
+      + '<p data-requests-link hidden></p>';
     panel.addEventListener('click', event => { if (event.target === panel) panel.close(); });
     panel.addEventListener('close', () => {
       request++;
@@ -232,6 +233,7 @@
     const entry = dialog.querySelector('[data-card-reference]');
     const card = entry.querySelector('[data-tender-card]');
     entry.hidden = true;
+    const requestsEntry=dialog.querySelector('[data-requests-link]');requestsEntry.replaceChildren();requestsEntry.hidden=true;
     card.removeAttribute('href');
     const uuid = typeof record?.id === 'string' && /^[a-f0-9]{32}$/i.test(record.id)
       ? record.id.toLowerCase() : null;
@@ -240,6 +242,7 @@
     url.searchParams.set('procurement_card', uuid);
     card.href = url.href;
     entry.hidden = false;
+    const requestLink=window.procurementRequestsLink?.(record);if(requestLink){requestsEntry.append(requestLink);requestsEntry.hidden=false;}
   }
 
   async function open(record, button, winner, contractOnly = false) {
