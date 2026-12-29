@@ -111,7 +111,7 @@ const byId = id => document.getElementById(id);
     let taxSearch;
     let buyerPair;
     const riskVerified=new Map(),riskOpened=new Set();let riskCandidates=[],riskRunning=false,riskProgress='';
-    let riskPrices=new Map();
+    let riskPrices=new Map(), riskAutoBusy=false, riskAutoPending=[]; const riskAutoActive=new Set();
     const checkedTaxNumbers = new WeakMap();
     const norm = value => String(value ?? '').trim().toLocaleLowerCase('uk');
     const categories = row => row.categories?.length ? row.categories : [row.cpv?.slice(0,2) || 'unknown'];
@@ -641,7 +641,7 @@ const byId = id => document.getElementById(id);
     }
     function riskFor(record){
       const id=String(record.id||''), cached=riskVerified.get(id);
-      const live=cached&&cached.modifiedAt===record.modifiedAt?cached.result:null;
+      const live=cached&&cached.modifiedAt===record.modifiedAt&&(!record.riskEvidence||Date.parse(cached.result?.evidence?.at||'')>=Date.parse(record.riskEvidence.at||''))?cached.result:null;
       return window.ProcurementRisk.evaluate(record,riskPrices.get(String(record.tenderID||'').toLowerCase())||[],live);
     }
     async function verifyRisk(record){
@@ -656,7 +656,7 @@ const byId = id => document.getElementById(id);
     function appendRisk(cell,record){
       const result=riskFor(record),details=document.createElement('details');details.className='risk-check';details.open=riskOpened.has(record.id);details.addEventListener('toggle',()=>{if(details.open)riskOpened.add(record.id);else riskOpened.delete(record.id)});
       const summary=document.createElement('summary');
-      summary.textContent=result.signals.length?'⚑ '+result.signals.length+' · '+result.signals.map(c=>c.name).join('; '):(result.unknown?'Недостатньо даних':'Сигналів не виявлено');
+      summary.textContent=result.signals.length?'⚑ '+result.signals.length+' · '+result.signals.map(c=>c.name).join('; '):riskAutoActive.has(record.id)?'Перевіряється…':result.checked?(result.unknown?'Перевірено '+result.checked+' · ще '+result.unknown+' без даних':'Сигналів не виявлено'):result.notApplicable?'Частина ознак не застосовується · решта без даних':record.riskEvidence||riskVerified.has(record.id)?'Недостатньо даних':'Очікує перевірки';
       if(result.signals.length)summary.className='risk-signal';
       details.append(summary);
       const labels={signal:'Потребує перевірки',clear:'Ознаку не підтверджено',unknown:'Недостатньо даних',na:'Не застосовується',partial:'Часткове підтвердження'};
@@ -672,15 +672,15 @@ const byId = id => document.getElementById(id);
       }
       const cached=riskVerified.get(record.id);
       if(cached?.error){const p=document.createElement('p');p.textContent=cached.error;details.append(p);}
-      const button=document.createElement('button');button.type='button';button.textContent=cached?.result?'Перевірити повторно':'Перевірити зараз';button.disabled=riskRunning||!(/^[a-f0-9]{32}$/i.test(record.id||''));
+      const button=document.createElement('button');button.type='button';button.textContent=cached?.result?'Перевірити повторно':'Перевірити зараз';button.disabled=riskRunning||riskAutoActive.has(record.id)||!(/^[a-f0-9]{32}$/i.test(record.id||''));
       button.onclick=async()=>{button.disabled=true;button.textContent='Перевіряємо…';riskOpened.add(record.id);await verifyRisk(record);render();};
       details.append(button);
       cell.append(details);
     }
     byId('riskBatch').onclick=async()=>{
-      if(riskRunning)return;
+      if(riskRunning||riskAutoBusy)return;
       const batch=riskCandidates.filter(row=>/^[a-f0-9]{32}$/i.test(row.id||'')&&
-        (!riskVerified.has(row.id)||riskVerified.get(row.id).modifiedAt!==row.modifiedAt)).slice(0,50);
+        (!riskAutoActive.has(row.id)&&(!riskVerified.get(row.id)?.result||riskVerified.get(row.id).modifiedAt!==row.modifiedAt))).slice(0,50);
       if(!batch.length){riskProgress='Нових неперевірених карток у вибірці немає. Окремі картки можна перевірити повторно.';render();return}
       riskRunning=true;byId('riskBatch').disabled=true;
       for(let i=0;i<batch.length;i+=4){
@@ -690,6 +690,26 @@ const byId = id => document.getElementById(id);
       }
       riskRunning=false;byId('riskBatch').disabled=false;render();
     };
+    function queueVisibleRisk(shown){
+      // An unmodified row can have null modifiedAt; an absent cache is still unverified.
+      riskAutoPending=shown.slice(0,50).filter(row=>!row.riskEvidence&&/^[a-f0-9]{32}$/i.test(row.id||'')&&!riskAutoActive.has(row.id)&&(!riskVerified.has(row.id)||riskVerified.get(row.id).modifiedAt!==row.modifiedAt));
+      if(!riskAutoBusy&&!riskRunning&&riskAutoPending.length)void runVisibleRisk();
+    }
+    async function runVisibleRisk(){
+      if(riskAutoBusy||riskRunning)return;
+      riskAutoBusy=true;byId('riskBatch').disabled=true;
+      try{
+        let processed=0;
+        while(riskAutoPending.length&&!riskRunning){
+          const batch=riskAutoPending.splice(0,4).filter(row=>!riskVerified.has(row.id)||riskVerified.get(row.id).modifiedAt!==row.modifiedAt);
+          batch.forEach(row=>riskAutoActive.add(row.id));
+          await Promise.all(batch.map(verifyRisk));
+          batch.forEach(row=>riskAutoActive.delete(row.id));
+          processed+=batch.length;
+          if(processed%12===0||!riskAutoPending.length)render();
+        }
+      }finally{riskAutoBusy=false;byId('riskBatch').disabled=riskRunning||!!taxSearch;}
+    }
     function render() {
       const values = Object.fromEntries(fields.map(id => [id, norm(byId(id)?.value)]));
       const minimum = parseAmount(byId('minimum')?.value);
@@ -708,10 +728,10 @@ const byId = id => document.getElementById(id);
               norm([winner.name, winner.edrpou].join(' ')).includes(values.supplier))))
         && (!values.query || norm([row.tenderID, row.title, typeName(row), ...subjectLabels(row), row.cpv].join(' ')).includes(values.query)));
       riskCandidates=candidates;
-      let knownSignals=0,unknown=0;const flagged=[];
-      for(const row of candidates){const v=riskFor(row);if(v.signals.length){knownSignals++;flagged.push(row)}if(v.unknown)unknown++;}
+      let knownSignals=0,unknown=0,checked=0,waiting=0;const flagged=[];
+      for(const row of candidates){const v=riskFor(row);if(v.signals.length){knownSignals++;flagged.push(row)}if(v.unknown)unknown++;if(v.checked)checked++;if(!row.riskEvidence&&!riskVerified.get(row.id)?.result)waiting++;}
       if(values.riskFilter==='signals')candidates=flagged;
-      byId('riskBatch').disabled=riskRunning||!!taxNumber; byId('riskStatus').textContent=(taxNumber?'Індикатори до уточнення ІПН. ':'')+(riskProgress?riskProgress+' · ':'')+'Індикатори: '+knownSignals+' з '+riskCandidates.length+' закупівель; неповні докази: '+unknown+'. Це не є доказом порушення. Перевірка охоплює лише доступні джерела.';
+      byId('riskBatch').disabled=riskRunning||riskAutoBusy||!!taxNumber; byId('riskStatus').textContent=(taxNumber?'Індикатори до уточнення ІПН. ':'')+(riskProgress?riskProgress+' · ':'')+'Індикатори: '+knownSignals+' з '+riskCandidates.length+' закупівель; перевірені ознаки: '+checked+'; очікують карток: '+waiting+'; неповні докази: '+unknown+'. Це не є доказом порушення. Перевірка охоплює лише доступні джерела.';
       if (!taxNumber) {
         taxSearch = null;
         renderResults(candidates);
@@ -791,6 +811,7 @@ const byId = id => document.getElementById(id);
         cell.colSpan = 9;
         byId('rows').replaceChildren(row);
       }
+      queueVisibleRisk(shown);
       const totalCaption = byId('total').previousElementSibling;
       totalCaption.textContent = 'Очікувана сума в гривні';
     }

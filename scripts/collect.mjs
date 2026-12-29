@@ -240,6 +240,31 @@ async function save(complete) {
   console.log(`Записів: ${rows.size}; архів зібрано: ${archiveComplete}`);
 }
 
+// Backfill existing cards even when the tender feed reports no modification.
+if (!archive) {
+  const requested=Number(process.env.RISK_BACKFILL_LIMIT||1500);
+  const limit=Number.isFinite(requested)?Math.max(0,Math.min(3000,Math.floor(requested))):1500;
+  const pending=[...rows.values()].filter(row=>row.riskEvidence?.version!==2&&/^[a-f0-9]{32}$/i.test(row.id||''))
+    .sort((a,b)=>Number(b.amount>=1000000)-Number(a.amount>=1000000)||Date.parse(b.createdAt)-Date.parse(a.createdAt));
+  const selected=pending.slice(0,limit);
+  const riskDeadline=Date.now()+12*60*1000;
+  let enriched=0, failed=0;
+  for(let i=0;i<selected.length&&Date.now()<riskDeadline;i+=8){
+    const batch=selected.slice(i,i+8);
+    const results=await Promise.allSettled(batch.map(row=>detail(row.id)));
+    for(let n=0;n<batch.length;n++){
+      const row=batch[n],result=results[n];
+      if(result.status!=='fulfilled'||result.value?.id!==row.id||result.value?.tenderID!==row.tenderID||!isZaporizhzhia(result.value.procuringEntity)){failed++;continue;}
+      const evidence=riskEvidence.extract(result.value,row.riskEvidence);
+      rows.set(row.id,{...row,riskEvidence:evidence});
+      dirtyMonths.add(monthKey(row.createdAt));enriched++;
+    }
+    await sleep(150);
+  }
+  console.log(`Risk evidence backfill: ${enriched} successful, ${failed} unavailable, ${pending.length-enriched} pending of ${pending.length}`);
+  if(enriched)await save(false);
+}
+
 const feedUrl = new URL(`${API}/tenders`);
 feedUrl.search = new URLSearchParams({
   limit: '1000',
