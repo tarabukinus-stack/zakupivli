@@ -173,7 +173,7 @@ function appendRiskAndPayment(cell,row){
  cell.className='risk-cell';
  const v=entryChecks(row),p=selectedPayment(row),details=document.createElement('details');details.open=state.open.has(row.id);
  details.addEventListener('toggle',()=>{if(details.open)state.open.add(row.id);else state.open.delete(row.id)});
- const sum=document.createElement('summary');sum.textContent=v.signals.length?'⚑ '+v.signals.length+' · '+v.signals.map(x=>x.name).join('; '):v.unknown?'Недостатньо даних':'Ознаки не підтверджено';if(v.signals.length)sum.className='warning';details.append(sum);
+ const sum=document.createElement('summary');sum.textContent=window.ProcurementRisk.summaryText(v);if(v.signals.length)sum.className='warning';details.append(sum);
  for(const check of v.checks){
   const line=document.createElement('p');line.textContent=check.name+': '+check.reason;
   if(check.at)line.append(document.createElement('br'),document.createTextNode('Дані: '+String(check.at).slice(0,10)));
@@ -207,7 +207,7 @@ async function exportRows(){
   for(const {row,amount} of state.rows){
    const checks=entryChecks(row),p=selectedPayment(row),pay=p?.contracts?.length?p.contracts.reduce((s,c)=>s+c.paid,0):null;
    const difference=p?.contracts?.length&&p.balanceReliable?p.contracts.reduce((s,c)=>s+c.difference,0):null;
-   data.push([row.tenderID,row.createdAt,row.buyer,row.subjects?.map(s=>s.name).join('; ')||row.title||'',amount,checks.signals.map(x=>x.name).join('; ')|| (checks.unknown?'Недостатньо даних':'Ознаки не підтверджено'),pay,difference,p?.at||'']);
+   data.push([row.tenderID,row.createdAt,row.buyer,row.subjects?.map(s=>s.name).join('; ')||row.title||'',amount,window.ProcurementRisk.summaryText(checks),pay,difference,p?.at||'']);
   }
   const sheet=xlsx.utils.aoa_to_sheet(data);sheet['!cols']=[25,25,40,55,20,50,22,25,25].map(wch=>({wch}));sheet['!autofilter']={ref:sheet['!ref']};
   const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'Вибірка закупівель');xlsx.writeFile(book,'007-Аналіз-переможця.xlsx');
