@@ -39,6 +39,13 @@ assert.equal(R.paymentFacts(row,e,snapshot([pay(1,contractID,110000)]),supplier)
 assert.equal(R.paymentFacts(row,e,snapshot([pay(1,contractID,110000),pay(2,'невідоме повернення',-10000)]),supplier).state,'partial');
 assert.equal(R.paymentFacts(row,e,snapshot([pay(1,contractID,110000),pay(1,contractID,110000)]),supplier).state,'unknown');
 assert.equal(R.paymentFacts(row,e,snapshot([pay(1,contractID,110000)]),buyer).state,'unknown');
-assert.equal(R.evaluate({},[]).unknown,4);
+assert.equal(R.evaluate({},[]).unknown,5);
+assert.equal(R.evaluate({},[]).checked,0);
+assert.equal(R.evaluate(row,[]).checked,2);
+const expected={amount:900,currency:'UAH',valueAddedTaxIncluded:true};
+assert.equal(R.expectedComparison(R.extract({...base,value:expected},null,at)).state,'signal');
+assert.equal(R.expectedComparison(R.extract({...base,value:{...expected,amount:1200}},null,at)).state,'clear');
+assert.equal(R.expectedComparison(R.extract({...base,value:{...expected,valueAddedTaxIncluded:false}},null,at)).state,'unknown');
+assert.equal(R.expectedComparison(R.extract({...base,value:expected,lots:[{},{}]},null,at)).state,'unknown');
 assert.equal(R.evaluate(row,[result],{evidence:R.extract(changed(1200),e,at),payments:[R.paymentFacts(row,e,snapshot([pay(1,contractID,110000)]),supplier)]}).signals.length,4);
 console.log('PASS: direct/competitive, unknown and ambiguous data, growth baseline, price threshold and staleness, exact 007 identity and payment references');
