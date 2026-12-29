@@ -49,3 +49,16 @@ assert.equal(R.expectedComparison(R.extract({...base,value:{...expected,valueAdd
 assert.equal(R.expectedComparison(R.extract({...base,value:expected,lots:[{},{}]},null,at)).state,'unknown');
 assert.equal(R.evaluate(row,[result],{evidence:R.extract(changed(1200),e,at),payments:[R.paymentFacts(row,e,snapshot([pay(1,contractID,110000)]),supplier)]}).signals.length,4);
 console.log('PASS: direct/competitive, unknown and ambiguous data, growth baseline, price threshold and staleness, exact 007 identity and payment references');
+const clearTender={...base,bids:[...base.bids,{id:bid2,status:'active'}],value:{...expected,amount:1200}};
+const clearRow={...row,riskEvidence:R.extract(clearTender,null,at)};
+const incomplete=R.evaluate(clearRow,[]);
+assert.equal(incomplete.checked,3);
+assert.equal(incomplete.unknown,2);
+assert.equal(R.summaryText(incomplete),'Перевірено 3 · ще 2 без даних');
+assert.equal(R.summaryText(R.evaluate({},[])),'Недостатньо даних');
+assert.match(R.summaryText(R.evaluate(row,[])),/^⚑ 1/);
+const somePayments=R.evaluate(clearRow,[],{payments:[R.paymentFacts(row,e,snapshot([pay(1,contractID,90000)]),supplier)]});
+assert.equal(R.summaryText(somePayments),'Перевірено 4 (частково: 1) · ще 1 без даних');
+assert.equal(R.summaryText({signals:[],checks:[],checked:3,unknown:0,notApplicable:2}),'Сигналів не виявлено');
+assert.equal(R.summaryText({signals:[],checks:[],checked:0,unknown:2,notApplicable:3}),'Частина ознак не застосовується · решта без даних');
+console.log('PASS: winner summaries distinguish verified, partial, unknown and risk signals');

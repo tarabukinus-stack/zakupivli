@@ -184,6 +184,17 @@ function evaluate(row,prices=[],live=null){
   {name:'Зростання суми договору >10%',...growth},{name:'Договір понад очікувану суму',...expectedComparison(e)},{name:'Оплати перевищують договір',...pay}];
  return {checks,signals:checks.filter(c=>c.state==='signal'),unknown:checks.filter(c=>c.state==='unknown').length,checked:checks.filter(c=>['clear','signal','partial'].includes(c.state)).length,notApplicable:checks.filter(c=>c.state==='na').length};
 }
+// Same evidence status for the winner table and its Excel export; unknown is not a negative finding.
+function summaryText(result){
+ if(result.signals.length)return '⚑ '+result.signals.length+' · '+result.signals.map(c=>c.name).join('; ');
+ const partial=result.checks.filter(c=>c.state==='partial').length;
+ if(result.checked){
+  if(result.unknown||partial)return 'Перевірено '+result.checked+(partial?' (частково: '+partial+')':'')+(result.unknown?' · ще '+result.unknown+' без даних':'');
+  return 'Сигналів не виявлено';
+ }
+ if(result.notApplicable)return result.unknown?'Частина ознак не застосовується · решта без даних':'Ознаки не застосовуються';
+ return 'Недостатньо даних';
+}
 const snapshotCache=new Map();
 async function paymentSnapshot(code){
  if(!validCode(code))return null;
@@ -220,7 +231,7 @@ async function verify(row,companyInfo){
  const payments=suppliers.map(code=>({...paymentFacts(checkedRow,evidence,snapshot,code),supplier:code}));
  return {evidence,payments};
 }
-const api={extract,competition,contractGrowth,expectedComparison,priceRisk,paymentFacts,evaluate,verify};
+const api={extract,competition,contractGrowth,expectedComparison,priceRisk,paymentFacts,evaluate,summaryText,verify};
 root.ProcurementRisk=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
