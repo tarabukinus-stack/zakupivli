@@ -75,7 +75,19 @@ function extract(t,previous=null,at=new Date().toISOString()){
   return {id:c.id,officialId:typeof c.contractID==='string'?c.contractID:'',signedAt:c.dateSigned,current,first,activeChanges,
    suppliers:[...new Set(suppliers)]};
  });
- return {version:1,at,competition:competition(t,at),contracts,signedCount:(t.contracts||[]).filter(signed).length};
+ return {version:2,at,competition:competition(t,at),contracts,signedCount:(t.contracts||[]).filter(signed).length, expected:value(t.value), scope:{status:t.status,lotCount:Array.isArray(t.lots)?t.lots.length:0}};
+}
+function expectedComparison(evidence){
+ const unknown=reason=>fstate('unknown',reason,'',evidence?.at||'');
+ if(evidence?.scope?.status!=='complete'||evidence.scope.lotCount>1||evidence.signedCount!==1||evidence.contracts?.length!==1)
+   return unknown('Для зіставлення потрібна завершена закупівля з одним підписаним договором та без кількох лотів.');
+ const c=evidence.contracts[0], expected=evidence.expected;
+ if(!sameValue(expected,c.current)||!positive(expected?.amount)||!positive(c.current?.amount))
+   return unknown('Очікувана і поточна договірна суми мають бути відомі в однаковій валюті та з однаковим ПДВ.');
+ const delta=(c.current.amount/expected.amount-1)*100;
+ const fmt=v=>new Intl.NumberFormat('uk-UA',{style:'currency',currency:v.currency}).format(v.amount);
+ return fstate(c.current.amount>expected.amount+0.01?'signal':'clear',
+   'Поточна сума договору '+fmt(c.current)+'; очікувана '+fmt(expected)+' ('+(delta>=0?'+':'')+delta.toFixed(2)+'%). Це зіставлення сум, а не доказ зміни чи порушення.',contractURL(c.id),evidence.at);
 }
 function contractGrowth(evidence){
  if(!evidence?.contracts?.length)return fstate('unknown','Немає підтверджених даних першої підписаної версії та поточної суми.');
@@ -162,15 +174,15 @@ function paymentFacts(row,evidence,snapshot,supplier){
 }
 function evaluate(row,prices=[],live=null){
  const e=live?.evidence||row.riskEvidence;
- const comp=e?.version===1&&e.competition||fstate('unknown','Дані про подані та допущені пропозиції ще не перевірені.');
+ const comp=[1,2].includes(e?.version)&&e.competition||fstate('unknown','Дані про подані та допущені пропозиції ще не перевірені.');
  const growth=contractGrowth(e);
  const price=priceRisk(prices);
  const payments=live?.payments?.length?live.payments:fstate('unknown','Оплати за конкретним договором не звірені. Загальні платежі між сторонами не враховуються.');
  const paymentList=Array.isArray(payments)?payments:[payments];
  const pay=paymentList.find(p=>p.state==='signal')||paymentList.find(p=>p.state==='partial')||paymentList[0];
  const checks=[{name:'Ціна ≥20% над медіаною',...price},{name:'Одна допущена пропозиція',...comp},
-  {name:'Зростання суми договору >10%',...growth},{name:'Оплати перевищують договір',...pay}];
- return {checks,signals:checks.filter(c=>c.state==='signal'),unknown:checks.filter(c=>c.state==='unknown').length};
+  {name:'Зростання суми договору >10%',...growth},{name:'Договір понад очікувану суму',...expectedComparison(e)},{name:'Оплати перевищують договір',...pay}];
+ return {checks,signals:checks.filter(c=>c.state==='signal'),unknown:checks.filter(c=>c.state==='unknown').length,checked:checks.filter(c=>['clear','signal','partial'].includes(c.state)).length,notApplicable:checks.filter(c=>c.state==='na').length};
 }
 const snapshotCache=new Map();
 async function paymentSnapshot(code){
@@ -208,7 +220,7 @@ async function verify(row,companyInfo){
  const payments=suppliers.map(code=>({...paymentFacts(checkedRow,evidence,snapshot,code),supplier:code}));
  return {evidence,payments};
 }
-const api={extract,competition,contractGrowth,priceRisk,paymentFacts,evaluate,verify};
+const api={extract,competition,contractGrowth,expectedComparison,priceRisk,paymentFacts,evaluate,verify};
 root.ProcurementRisk=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
