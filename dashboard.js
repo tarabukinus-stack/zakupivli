@@ -1,5 +1,5 @@
 const byId = id => document.getElementById(id);
-    const fields = ['minimum', 'maximum', 'category', 'buyer', 'supplier', 'query', 'statusFilter'];
+    const fields = ['minimum', 'maximum', 'category', 'buyer', 'supplier', 'query', 'statusFilter', 'riskFilter'];
     // Keep the localized display separate from numeric comparisons.
     function amountParts(raw) {
       const plain = String(raw ?? '').replace(/[\s\u00a0\u202f]/g, '').replace('.', ',');
@@ -110,6 +110,8 @@ const byId = id => document.getElementById(id);
     let refreshId = 0;
     let taxSearch;
     let buyerPair;
+    const riskVerified=new Map(),riskOpened=new Set();let riskCandidates=[],riskRunning=false,riskProgress='';
+    let riskPrices=new Map();
     const checkedTaxNumbers = new WeakMap();
     const norm = value => String(value ?? '').trim().toLocaleLowerCase('uk');
     const categories = row => row.categories?.length ? row.categories : [row.cpv?.slice(0,2) || 'unknown'];
@@ -460,13 +462,13 @@ const byId = id => document.getElementById(id);
       const results=priceResults.filter(x=>x.tenderId.toLowerCase()===String(record.tenderID||'').toLowerCase());
       if(!results.length)return;
       const details=document.createElement('details');details.className='price-summary';
-      const head=document.createElement('summary');const latest=results[0];head.textContent='007 PRICE · '+money(latest.median,'UAH')+'/'+latest.unit+' · '+(latest.deviation>0?'+':'')+latest.deviation.toFixed(2)+'%'+(results.length>1?' · '+results.length+' перевірок':'');if(latest.kind==='catalog'&&latest.sample>=3&&latest.deviation>=20)head.textContent+=' · Перевірити';details.append(head);
+      const head=document.createElement('summary');const latest=results[0];head.textContent='007 PRICE · '+money(latest.median,'UAH')+'/'+latest.unit+' · '+(latest.deviation>0?'+':'')+latest.deviation.toFixed(2)+'%'+(results.length>1?' · '+results.length+' перевірок':'');if(window.ProcurementRisk.priceRisk([latest]).state==='signal')head.textContent+=' · Перевірити';details.append(head);
       for(const r of results.slice(0,20)){
         const wrap=document.createElement('div');wrap.className='price-check';
         const title=document.createElement('strong');title.textContent=r.name;
         const values=document.createElement('span');values.textContent='Медіана '+money(r.median,'UAH')+'/'+r.unit+' · '+(r.deviation>0?'+':'')+r.deviation.toFixed(2)+'%';
-        const signal=document.createElement('span');signal.className='price-signal'+(r.kind==='catalog'&&r.sample>=3&&r.deviation>=20?' attention':'');
-        signal.textContent=r.kind==='catalog'&&r.sample>=3?(r.deviation>=20?'Потребує перевірки (≥20%)':'Відхилення <20%'):r.kind==='manual'?'Ручне зіставлення':'Мала вибірка';
+        const evidence=window.ProcurementRisk.priceRisk([r]);const signal=document.createElement('span');signal.className='price-signal'+(evidence.state==='signal'?' attention':'');
+        signal.textContent=evidence.state==='signal'?'Потребує перевірки (≥20%)':evidence.state==='clear'?'Відхилення <20%':r.kind==='manual'?'Ручне зіставлення':'Недостатньо зіставних даних';
         const context=document.createElement('small');context.textContent=(r.kind==='catalog'?'Prozorro Market':'Ринкові пропозиції')+' · '+r.sample+' спост. · '+r.targetDate+' · '+(r.vat?'з ПДВ':'без ПДВ')+' · ціна '+money(r.contract,'UAH');
         wrap.append(title,values,signal,context);
         for(const source of r.sources){const a=document.createElement('a');a.href=source.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=source.label+' · '+source.date;wrap.append(a)}
@@ -633,15 +635,68 @@ const byId = id => document.getElementById(id);
         winnerCell.textContent = 'Не визначено';
         profileCell.textContent = '—';
       }
+      appendRisk(addCell(row),record);
       addCell(row, statusNames[record.status] || record.status);
       return row;
     }
+    function riskFor(record){
+      const id=String(record.id||''), cached=riskVerified.get(id);
+      const live=cached&&cached.modifiedAt===record.modifiedAt?cached.result:null;
+      return window.ProcurementRisk.evaluate(record,riskPrices.get(String(record.tenderID||'').toLowerCase())||[],live);
+    }
+    async function verifyRisk(record){
+      try{
+        const result=await window.ProcurementRisk.verify(record,window.procurementCompanyInfo);
+        riskVerified.set(record.id,{modifiedAt:record.modifiedAt,result});
+      }catch(error){
+        // No fabricated "no risk"; display that the check is incomplete.
+        riskVerified.set(record.id,{modifiedAt:record.modifiedAt,error:'Перевірка не завершилась: джерело недоступне.'});
+      }
+    }
+    function appendRisk(cell,record){
+      const result=riskFor(record),details=document.createElement('details');details.className='risk-check';details.open=riskOpened.has(record.id);details.addEventListener('toggle',()=>{if(details.open)riskOpened.add(record.id);else riskOpened.delete(record.id)});
+      const summary=document.createElement('summary');
+      summary.textContent=result.signals.length?'⚑ '+result.signals.length+' · '+result.signals.map(c=>c.name).join('; '):(result.unknown?'Недостатньо даних':'Сигналів не виявлено');
+      if(result.signals.length)summary.className='risk-signal';
+      details.append(summary);
+      const labels={signal:'Потребує перевірки',clear:'Ознаку не підтверджено',unknown:'Недостатньо даних',na:'Не застосовується',partial:'Часткове підтвердження'};
+      for(const check of result.checks){
+        const p=document.createElement('p'),strong=document.createElement('strong');
+        strong.textContent=check.name+' · '+(labels[check.state]||labels.unknown);
+        if(check.state==='signal')strong.className='risk-signal';
+        p.append(strong,document.createElement('br'),document.createTextNode(check.reason||'Докази відсутні.'));
+        if(check.at)p.append(document.createElement('br'),document.createTextNode('Дані: '+String(check.at).slice(0,10)));
+        if(check.source){const a=document.createElement('a');a.href=check.source;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Джерело';p.append(document.createElement('br'),a);}
+        if(check.name==='Ціна ≥20% над медіаною'&&check.state==='unknown'){const a=priceLink(record);if(a){a.textContent='Відкрити 007 PRICE · зіставити позицію та повернути результат';p.append(document.createElement('br'),a)}}
+        details.append(p);
+      }
+      const cached=riskVerified.get(record.id);
+      if(cached?.error){const p=document.createElement('p');p.textContent=cached.error;details.append(p);}
+      const button=document.createElement('button');button.type='button';button.textContent=cached?.result?'Перевірити повторно':'Перевірити зараз';button.disabled=riskRunning||!(/^[a-f0-9]{32}$/i.test(record.id||''));
+      button.onclick=async()=>{button.disabled=true;button.textContent='Перевіряємо…';riskOpened.add(record.id);await verifyRisk(record);render();};
+      details.append(button);
+      cell.append(details);
+    }
+    byId('riskBatch').onclick=async()=>{
+      if(riskRunning)return;
+      const batch=riskCandidates.filter(row=>/^[a-f0-9]{32}$/i.test(row.id||'')&&
+        (!riskVerified.has(row.id)||riskVerified.get(row.id).modifiedAt!==row.modifiedAt)).slice(0,50);
+      if(!batch.length){riskProgress='Нових неперевірених карток у вибірці немає. Окремі картки можна перевірити повторно.';render();return}
+      riskRunning=true;byId('riskBatch').disabled=true;
+      for(let i=0;i<batch.length;i+=4){
+        await Promise.all(batch.slice(i,i+4).map(verifyRisk));
+        riskProgress='Перевірено '+Math.min(i+4,batch.length)+' із '+batch.length+' карток за поточними фільтрами.';
+        byId('riskStatus').textContent=riskProgress+' · Індикатори не є доказом порушення.';
+      }
+      riskRunning=false;byId('riskBatch').disabled=false;render();
+    };
     function render() {
       const values = Object.fromEntries(fields.map(id => [id, norm(byId(id)?.value)]));
       const minimum = parseAmount(byId('minimum')?.value);
       const maximum = parseAmount(byId('maximum')?.value);
       const taxNumber = !buyerPair && /^\d{10}$/.test(values.supplier) ? values.supplier : '';
-      const candidates = records.filter(row =>
+      riskPrices=new Map();for(const p of priceResults){const k=String(p.tenderId||'').toLowerCase();if(!riskPrices.has(k))riskPrices.set(k,[]);riskPrices.get(k).push(p)}
+      let candidates = records.filter(row =>
         (!values.statusFilter || norm(row.status) === values.statusFilter)
         && (!values.category || categories(row).includes(values.category))
         && (minimum === null || (row.currency === 'UAH' && row.amount >= minimum))
@@ -652,6 +707,11 @@ const byId = id => document.getElementById(id);
             && (taxNumber || !values.supplier || winnerDetails(row).some(winner =>
               norm([winner.name, winner.edrpou].join(' ')).includes(values.supplier))))
         && (!values.query || norm([row.tenderID, row.title, typeName(row), ...subjectLabels(row), row.cpv].join(' ')).includes(values.query)));
+      riskCandidates=candidates;
+      let knownSignals=0,unknown=0;const flagged=[];
+      for(const row of candidates){const v=riskFor(row);if(v.signals.length){knownSignals++;flagged.push(row)}if(v.unknown)unknown++;}
+      if(values.riskFilter==='signals')candidates=flagged;
+      byId('riskBatch').disabled=riskRunning||!!taxNumber; byId('riskStatus').textContent=(taxNumber?'Індикатори до уточнення ІПН. ':'')+(riskProgress?riskProgress+' · ':'')+'Індикатори: '+knownSignals+' з '+riskCandidates.length+' закупівель; неповні докази: '+unknown+'. Це не є доказом порушення. Перевірка охоплює лише доступні джерела.';
       if (!taxNumber) {
         taxSearch = null;
         renderResults(candidates);
@@ -728,7 +788,7 @@ const byId = id => document.getElementById(id);
         byId('resultText').textContent = status || (!loadedMonth ? 'Завантаження закупівель…' : (!records.length && (snapshot?.collecting || !snapshot?.generatedAt) ? (loadedMonth === 'all' ? 'Дані за весь період ще завантажуються' : 'Дані за цей місяць ще завантажуються') : 'За фільтрами закупівель не знайдено'));
         const row = document.createElement('tr');
         const cell = addCell(row, byId('resultText').textContent, 'empty');
-        cell.colSpan = 8;
+        cell.colSpan = 9;
         byId('rows').replaceChildren(row);
       }
       const totalCaption = byId('total').previousElementSibling;
@@ -827,11 +887,12 @@ const byId = id => document.getElementById(id);
     ['minimum','maximum'].forEach(id => wireAmount(byId(id)));
     fields.forEach(id => byId(id)?.addEventListener('input', () => {
       if (id === 'buyer' || id === 'supplier') buyerPair = null;
+      if(id!=='riskFilter')riskProgress='';
       visible = 50;
       render();
     }));
     byId('reset').addEventListener('click', () => {
-      buyerPair = null;
+      buyerPair = null;riskProgress='';
       fields.forEach(id => {
         const field = byId(id);
         if (field) field.value = '';
