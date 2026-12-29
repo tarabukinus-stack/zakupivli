@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import '../risk-evidence.js';
+const riskEvidence=globalThis.ProcurementRisk;
 
 const API = 'https://public-api.prozorro.gov.ua/api/2.5';
 const FILE = path.resolve('data/tenders.json');
@@ -78,7 +80,7 @@ function edrpou(organization) {
   return scheme === 'UA-EDR' && /^\d{8}$/.test(String(id)) ? String(id) : '';
 }
 
-function normalize(t) {
+function normalize(t, previous) {
   const buyer = t.procuringEntity || {};
   if (!isZaporizhzhia(buyer)) return null;
 
@@ -120,6 +122,7 @@ function normalize(t) {
     subjects: subjectItems(t),
     contractValues,
     signedContractCount: contracts.length,
+    riskEvidence: riskEvidence.extract(t, previous?.riskEvidence),
     amount,
     currency: t.value?.currency || t.lots?.[0]?.value?.currency || 'UAH',
     buyer: buyer.name || 'Не вказано',
@@ -144,13 +147,25 @@ async function detail(id) {
   if (!tender || !isZaporizhzhia(tender.procuringEntity)) return tender;
 
   const contracts = tender.contracts || [];
+  let checkedRiskDetails=0;
   for (const contract of contracts) {
-    if (!contract.id || !['active', 'terminated'].includes(contract.status) || contract.value?.amount != null) continue;
+    if (!contract.id || !['active', 'terminated'].includes(contract.status)) continue;
+    const needValue=contract.value?.amount==null;
+    const needEvidence=!Array.isArray(contract.changes)&&checkedRiskDetails<4;
+    if (!needValue&&!needEvidence) continue;
+    if(needEvidence)checkedRiskDetails++;
     try {
       const response = await getJson(`${API}/contracts/${encodeURIComponent(contract.id)}`);
-      if (response.data?.value) contract.value = response.data.value;
+      const confirmed=response.data;
+      if(confirmed?.id!==contract.id)continue;
+      if (confirmed.value) contract.value = confirmed.value;
+      if(Array.isArray(confirmed.changes))contract.changes=confirmed.changes;
+      if(confirmed.contractID)contract.contractID=confirmed.contractID;
+      if(confirmed.dateSigned)contract.dateSigned=confirmed.dateSigned;
+      if(Array.isArray(confirmed.suppliers)&&confirmed.suppliers.length)contract.suppliers=confirmed.suppliers;
     } catch (error) {
-      if (error.status !== 404 && error.status !== 403) throw error;
+      if (needValue&&error.status !== 404 && error.status !== 403) throw error;
+      console.warn('Додаткові докази договору недоступні: '+contract.id);
     }
   }
   return tender;
@@ -272,8 +287,8 @@ for (;;) {
         continue;
       }
       if (!result.value) { failures++; pageFailures++; continue; }
-      const row = normalize(result.value);
       const previous = rows.get(id);
+      const row = normalize(result.value, previous);
       if (previous) dirtyMonths.add(monthKey(previous.createdAt));
       if (row) {
         if (modified) row.feedModified = modified;
