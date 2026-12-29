@@ -697,7 +697,7 @@ const byId = id => document.getElementById(id);
     }
     async function runVisibleRisk(){
       if(riskAutoBusy||riskRunning)return;
-      riskAutoBusy=true;
+      riskAutoBusy=true;byId('riskBatch').disabled=true;
       try{
         let processed=0;
         while(riskAutoPending.length&&!riskRunning){
@@ -731,7 +731,7 @@ const byId = id => document.getElementById(id);
       let knownSignals=0,unknown=0,checked=0,waiting=0;const flagged=[];
       for(const row of candidates){const v=riskFor(row);if(v.signals.length){knownSignals++;flagged.push(row)}if(v.unknown)unknown++;if(v.checked)checked++;if(!row.riskEvidence&&!riskVerified.get(row.id)?.result)waiting++;}
       if(values.riskFilter==='signals')candidates=flagged;
-      byId('riskBatch').disabled=riskRunning||riskAutoBusy||!!taxNumber; byId('riskStatus').textContent=(taxNumber?'Індикатори до уточнення ІПН. ':'')+(riskProgress?riskProgress+' · ':'')+'Індикатори: '+knownSignals+' з '+riskCandidates.length+' закупівель; неповні докази: '+unknown+'. Це не є доказом порушення. Перевірка охоплює лише доступні джерела.';
+      byId('riskBatch').disabled=riskRunning||riskAutoBusy||!!taxNumber; byId('riskStatus').textContent=(taxNumber?'Індикатори до уточнення ІПН. ':'')+(riskProgress?riskProgress+' · ':'')+'Індикатори: '+knownSignals+' з '+riskCandidates.length+' закупівель; перевірені ознаки: '+checked+'; очікують карток: '+waiting+'; неповні докази: '+unknown+'. Це не є доказом порушення. Перевірка охоплює лише доступні джерела.';
       if (!taxNumber) {
         taxSearch = null;
         renderResults(candidates);
