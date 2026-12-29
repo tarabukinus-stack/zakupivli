@@ -17,16 +17,17 @@ h2{font-size:21px;margin:0 0 4px;line-height:1.28;overflow-wrap:anywhere}h3{font
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:620px}th,td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:#f1f6fd;font-size:12px;color:var(--muted)}td a{color:var(--blue);text-underline-offset:3px}td:last-child{white-space:nowrap}.section-label{margin-top:18px}details summary{cursor:pointer;font-weight:680}details p{margin-bottom:0;color:var(--muted)}.more{margin-top:10px;border:1px solid var(--blue);border-radius:8px;background:#fff;color:var(--blue);padding:7px 12px;cursor:pointer}
 @media(max-width:620px){.lookup,.metrics{grid-template-columns:1fr}.header-inner,main{padding-left:12px;padding-right:12px}.card{padding:14px}}
 .matches a{display:flex;justify-content:space-between;align-items:center;gap:12px}.profile-action{flex:none;padding:4px 9px;border:1px solid #aac6e5;border-radius:6px;color:#0057b7;font-weight:650;font-size:13px}
-</style>
+.profile-controls{display:flex;flex-wrap:wrap;gap:8px}.risk-cell{min-width:210px;white-space:normal!important}.risk-cell details{white-space:normal;overflow-wrap:anywhere}.risk-cell .more{font-size:12px}.risk-cell p{font-size:12px;margin:7px 0}.risk-cell .warning{color:#9a5200;font-weight:700}.buyer-details{display:block}.scroll td:last-child{white-space:normal}</style>
 <link rel="stylesheet" href="../company-card.css?v=1">
 <script src="../company-card.js?v=6" defer></script>
-<script src="./analysis.js?v=7" defer></script>
+<script src="../risk-evidence.js?v=1" defer></script>
+<script src="./analysis.js?v=8" defer></script>
 </head>
 <body>
 <header><div class="header-inner">
 <a href="../?theme=ua">← Моніторинг закупівель</a>
 <h1>Профіль переможця</h1>
-<p>Тестовий аналіз концентрації перемог і сум договорів у закупівлях Запорізької області.</p>
+<p>Аналіз перемог, концентрації, договорів та підтверджених оплат у закупівлях Запорізької області. Індикатори — привід перевірити, не доказ порушення.</p>
 </div></header>
 <main>
 <section class="card" aria-label="Вибір переможця">
@@ -39,17 +40,20 @@ h2{font-size:21px;margin:0 0 4px;line-height:1.28;overflow-wrap:anywhere}h3{font
 </section>
 <section class="card" id="profile" aria-live="polite" hidden>
 <h2 id="name"></h2><p class="meta" id="code"></p>
-<div class="metrics" id="metrics"></div>
+<div class="lookup"><div><label for="profileBuyer">Замовник (назва або ЄДРПОУ)</label><input id="profileBuyer" type="search" placeholder="Усі замовники"></div><div><label for="profileSubject">Предмет закупівлі / ДК</label><input id="profileSubject" type="search" placeholder="Усі предмети"></div></div>
+<p id="profileScope" class="meta"></p><div class="metrics" id="metrics"></div>
 <div class="signal"><h3>Сигнал концентрації</h3><p id="signalText"></p></div>
 <h3 id="buyerTitle">Найбільший замовник за кількістю перемог</h3>
 <div class="track" aria-hidden="true"><span id="bar"></span></div><p class="meta" id="buyerShare"></p>
-<h3 class="section-label">Закупівлі, що увійшли до розрахунку</h3>
-<div class="scroll"><table><thead><tr><th>Номер / дата</th><th>Замовник</th><th>Предмет закупівлі</th><th>Сума договорів</th></tr></thead><tbody id="rows"></tbody></table></div>
+<h3 class="section-label">Динаміка по місяцях</h3><div class="scroll"><table aria-label="Місячна динаміка"><thead><tr><th>Місяць закупівлі</th><th>Кількість</th><th>Однозначно віднесено договорів, грн</th></tr></thead><tbody id="months"></tbody></table></div>
+<h3 class="section-label">Топ-10 замовників</h3><label for="buyerSort">Сортування</label><select id="buyerSort" style="max-width:300px"><option value="amount">За сумою договорів</option><option value="count">За кількістю закупівель</option></select><p class="meta">Частки за кількістю — серед закупівель з відомим замовником, за сумою — серед сум, однозначно віднесених до переможця та відомого замовника.</p><div class="scroll"><table aria-label="Найбільші замовники"><thead><tr><th>Замовник</th><th>Закупівлі</th><th>Частка за кількістю</th><th>Сума договорів</th><th>Частка за сумою</th></tr></thead><tbody id="buyerRows"></tbody></table></div>
+<h3 class="section-label">Закупівлі, що увійшли до розрахунку</h3><div class="profile-controls"><button id="verifyShown" type="button" class="more">Перевірити до 25 закупівель</button><button id="exportProfile" type="button" class="more">Експорт Excel</button></div><p id="verifyNote" role="status" class="meta">Для оплат потрібен прямий унікальний ID договору у призначенні платежу 007 та підтверджені коди сторін.</p>
+<div class="scroll"><table><thead><tr><th>Номер / дата</th><th>Замовник</th><th>Предмет закупівлі</th><th>Сума договорів</th><th>Індикатори й оплати</th></tr></thead><tbody id="rows"></tbody></table></div>
 <button type="button" class="more" id="more" hidden>Показати ще</button>
 </section>
 <details class="card"><summary>Як рахується сигнал</summary>
 <p>Кожна закупівля рахується один раз для кожного зазначеного переможця з кодом ЄДРПОУ. У тестовій версії сигнал з’являється, якщо є щонайменше 3 закупівлі з відомим замовником і щонайменше 70% припадає на одного замовника. Поріг обрано для цього прототипу. Для ФОП профіль відкривається з таблиці закупівель; збіги за іменем звіряються з ІПН, якщо Prozorro його надає. Концентрація підказує, які закупівлі переглянути.</p>
-<p>Суми враховуються для закупівель з одним зазначеним переможцем, коли в наборі є суми всіх зафіксованих договорів у гривнях. Показники охоплюють завантажені закупівлі цього моніторингу. Єдиний учасник, історія змін договору та офіційні індикатори Prozorro в цій версії ще не розраховуються.</p>
+<p>Суми враховуються для закупівель з одним зазначеним переможцем, коли в наборі є суми всіх зафіксованих договорів у гривнях. Показники охоплюють завантажені закупівлі цього моніторингу. Одна допущена пропозиція та зміни договору перевіряються тільки за наявності доказів Prozorro. Першу суму не замінює очікувана вартість, а загальні платежі між сторонами не замінюють оплати за договором. Різниця між поточною сумою договору та знайденими прямими платежами не є фактичним боргом. Цінові зіставлення зберігаються у вашому робочому просторі PRICE та доступні у таблиці закупівель.</p>
 </details>
 </main>
 </body>
