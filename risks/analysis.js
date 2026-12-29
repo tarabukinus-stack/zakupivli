@@ -8,7 +8,7 @@ const percent = new Intl.NumberFormat('uk-UA', {style:'percent', maximumFraction
 const day = new Intl.DateTimeFormat('uk-UA', {timeZone:'Europe/Kyiv', dateStyle:'short'});
 const monthTitle = new Intl.DateTimeFormat('uk-UA', {timeZone:'Europe/Kyiv', month:'long', year:'numeric'});
 const kyivMonth = new Intl.DateTimeFormat('uk-UA', {timeZone:'Europe/Kyiv', year:'numeric', month:'2-digit'});
-const state = {catalog:null, companies:new Map(), selected:'', rows:[], visible:25, request:0};
+const state = {catalog:null, companies:new Map(), selected:'', rows:[], visible:25, request:0, verified:new Map(), open:new Set(), checking:false};
 const dataRoot = 'https://raw.githubusercontent.com/tarabukinus-stack/zakupivli/main/data/';
 
 async function fetchData(file) {
@@ -63,19 +63,21 @@ function summarize(entries) {
   let countedAmounts = 0;
   let knownBuyers = 0;
   let amountWithKnownBuyer = 0;
+  const months=new Map();
   for (const {row, amount} of entries) {
     if (amount !== null) {total += amount; countedAmounts++;}
+    const m=monthOf(row.createdAt)||'Без дати';if(!months.has(m))months.set(m,{count:0,amount:0,counted:0});const month=months.get(m);month.count++;if(amount!==null){month.amount+=amount;month.counted++;}
     const key = numericCode(row.buyerEdrpou) ? row.buyerEdrpou : normalize(row.buyer);
     if (!key || ['не вказано','невідомо'].includes(key)) continue;
     knownBuyers++;
-    if (!buyers.has(key)) buyers.set(key, {name:row.buyer || row.buyerEdrpou, count:0, amount:0});
+    if (!buyers.has(key)) buyers.set(key, {name:row.buyer || row.buyerEdrpou,code:numericCode(row.buyerEdrpou)?row.buyerEdrpou:'', count:0, amount:0,counted:0});
     const buyer = buyers.get(key);
     buyer.count++;
-    if (amount !== null) {buyer.amount += amount; amountWithKnownBuyer += amount;}
+    if (amount !== null) {buyer.amount += amount;buyer.counted++; amountWithKnownBuyer += amount;}
   }
   const groups = [...buyers.values()];
   const leader = groups.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'uk'))[0];
-  return {total, countedAmounts, knownBuyers, leader, amountWithKnownBuyer,
+  return {total, countedAmounts, knownBuyers, leader, amountWithKnownBuyer, months, groups,
     share:leader ? leader.count / knownBuyers : 0};
 }
 
@@ -124,6 +126,102 @@ function metric(value, label) {
   return box;
 }
 
+function selectedPayment(row){
+  const code=state.companies.get(state.selected)?.code;
+  if(!numericCode(code))return null;
+  const live=state.verified.get(row.id)?.result;
+  return live?.payments?.find(p=>p.supplier===code)||null;
+}
+function entryChecks(row){
+ const live=state.verified.get(row.id)?.result;
+ // Price imports belong to a separate authenticated browser workspace; never read another owner's storage.
+ return window.ProcurementRisk.evaluate(row,[],live?{...live,payments:(live.payments||[]).filter(p=>p.supplier===state.companies.get(state.selected)?.code)}:null);
+}
+function paymentSummary(entries){
+ let paid=0,signed=0,count=0,hasDifference=true;
+ const ids=new Set(),contracts=new Set();
+ for(const {row} of entries){
+  const p=selectedPayment(row);if(!p?.contracts?.length)continue;
+  for(const c of p.contracts){
+   if(contracts.has(c.id)||c.ids.some(x=>ids.has(x)))continue;
+   contracts.add(c.id);c.ids.forEach(x=>ids.add(x));paid+=c.paid;signed+=c.contract;count++;
+   if(!p.balanceReliable)hasDifference=false;
+  }
+ }
+ return {paid,signed,count,difference:hasDifference&&count?signed-paid:null};
+}
+function simpleRow(values){
+ const tr=document.createElement('tr');for(const value of values)tr.insertCell().textContent=value;return tr;
+}
+function showBreakdown(summary){
+ byId('months').replaceChildren(...[...summary.months].sort(([a],[b])=>a.localeCompare(b)).map(([m,x])=>simpleRow([
+  /^\d{4}-\d{2}$/.test(m)?monthTitle.format(new Date(m+'-15T12:00:00Z')):m,String(x.count),
+  x.counted?currency.format(x.amount)+' · закупівель: '+x.counted:'—'])));
+ const byCount=byId('buyerSort').value==='count';const groups=[...summary.groups].sort((a,b)=>(byCount?b.count-a.count||b.amount-a.amount:b.amount-a.amount||b.count-a.count)||a.name.localeCompare(b.name,'uk')).slice(0,10);
+ byId('buyerRows').replaceChildren(...groups.map(x=>{
+  const tr=simpleRow([x.name,String(x.count),summary.knownBuyers?percent.format(x.count/summary.knownBuyers):'—',
+   x.counted?currency.format(x.amount):'—',x.counted&&summary.amountWithKnownBuyer>0?percent.format(x.amount/summary.amountWithKnownBuyer):'—']);
+  if(x.code){const a=document.createElement('button');a.type='button';a.className='company-code';a.dataset.companyCode=x.code;a.dataset.companyName=x.name;a.textContent='ЄДРПОУ '+x.code;tr.cells[0].append(document.createElement('br'),a)}
+  return tr;
+ }));
+}
+async function verifyEntry(row){
+ try{const result=await window.ProcurementRisk.verify(row,window.procurementCompanyInfo);state.verified.set(row.id,{result});}
+ catch{state.verified.set(row.id,{error:'Зовнішні джерела не відповіли; результат не підтверджено.'});}
+}
+function appendRiskAndPayment(cell,row){
+ cell.className='risk-cell';
+ const v=entryChecks(row),p=selectedPayment(row),details=document.createElement('details');details.open=state.open.has(row.id);
+ details.addEventListener('toggle',()=>{if(details.open)state.open.add(row.id);else state.open.delete(row.id)});
+ const sum=document.createElement('summary');sum.textContent=v.signals.length?'⚑ '+v.signals.length+' · '+v.signals.map(x=>x.name).join('; '):v.unknown?'Недостатньо даних':'Ознаки не підтверджено';if(v.signals.length)sum.className='warning';details.append(sum);
+ for(const check of v.checks){
+  const line=document.createElement('p');line.textContent=check.name+': '+check.reason;
+  if(check.at)line.append(document.createElement('br'),document.createTextNode('Дані: '+String(check.at).slice(0,10)));
+  if(check.source){const a=document.createElement('a');a.href=check.source;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Джерело';line.append(document.createElement('br'),a)}
+  details.append(line);
+ }
+ if(p?.contracts?.length)for(const item of p.contracts){
+  const line=document.createElement('p');line.textContent=(item.officialId||item.id)+' · Поточна сума '+currency.format(item.contract)+
+   ' · Прямі оплати '+currency.format(item.paid)+' · '+item.count+' трансакцій'+(p.balanceReliable?' · Різниця '+currency.format(item.difference)+' (не борг)':' · Різниця не підтверджена');
+  details.append(line);
+ }
+ const cached=state.verified.get(row.id);
+ if(cached?.error){const line=document.createElement('p');line.textContent=cached.error;details.append(line)}
+ const b=document.createElement('button');b.type='button';b.className='more';b.textContent=cached?.result?'Звірити повторно':'Звірити дані';b.disabled=state.checking;
+ b.onclick=async()=>{b.disabled=true;b.textContent='Перевіряємо…';state.open.add(row.id);await verifyEntry(row);showProfile(true)};
+ details.append(b);cell.append(details);
+}
+let excelLibrary;
+function loadExcel(){
+ if(window.XLSX)return Promise.resolve(window.XLSX);
+ if(!excelLibrary)excelLibrary=new Promise((resolve,reject)=>{
+  const s=document.createElement('script');s.src='https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+  s.onload=()=>window.XLSX?resolve(window.XLSX):reject(Error('XLSX'));s.onerror=()=>{s.remove();reject(Error('XLSX'))};document.head.append(s);
+ }).catch(error=>{excelLibrary=null;throw error});
+ return excelLibrary;
+}
+async function exportRows(){
+ const button=byId('exportProfile');button.disabled=true;
+ try{
+  const xlsx=await loadExcel(), data=[['UA','Дата','Замовник','Предмет','Сума договорів, грн','Індикатори (не доказ порушення)','Прямі оплати 007, грн','Різниця з поточною сумою (не борг), грн','Дата звірки']];
+  for(const {row,amount} of state.rows){
+   const checks=entryChecks(row),p=selectedPayment(row),pay=p?.contracts?.length?p.contracts.reduce((s,c)=>s+c.paid,0):null;
+   const difference=p?.contracts?.length&&p.balanceReliable?p.contracts.reduce((s,c)=>s+c.difference,0):null;
+   data.push([row.tenderID,row.createdAt,row.buyer,row.subjects?.map(s=>s.name).join('; ')||row.title||'',amount,checks.signals.map(x=>x.name).join('; ')|| (checks.unknown?'Недостатньо даних':'Ознаки не підтверджено'),pay,difference,p?.at||'']);
+  }
+  const sheet=xlsx.utils.aoa_to_sheet(data);sheet['!cols']=[25,25,40,55,20,50,22,25,25].map(wch=>({wch}));sheet['!autofilter']={ref:sheet['!ref']};
+  const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'Вибірка закупівель');xlsx.writeFile(book,'007-Аналіз-переможця.xlsx');
+ }catch{byId('verifyNote').textContent='Не вдалося створити Excel. Спробуйте ще раз.'}
+ finally{button.disabled=false}
+}
+async function verifyShown(){
+ if(state.checking)return;
+ const batch=state.rows.filter(({row})=>!state.verified.has(row.id)).slice(0,25);
+ if(!batch.length){byId('verifyNote').textContent='У вибірці нових неперевірених закупівель немає. Окрему закупівлю можна звірити повторно.';return}
+ state.checking=true;byId('verifyShown').disabled=true;
+ for(let i=0;i<batch.length;i+=4){await Promise.all(batch.slice(i,i+4).map(({row})=>verifyEntry(row)));byId('verifyNote').textContent='Перевірено '+Math.min(batch.length,i+4)+' із '+batch.length+' закупівель.'}
+ state.checking=false;byId('verifyShown').disabled=false;showProfile(true);
+}
 function showRows() {
   byId('rows').replaceChildren(...state.rows.slice(0, state.visible).map(({row, amount}) => {
     const line = document.createElement('tr');
@@ -168,22 +266,29 @@ function showRows() {
     }, () => { director.textContent = 'Керівник: не вдалося завантажити'; });
     line.insertCell().textContent = row.subjects?.[0]?.name || row.title || '—';
     line.insertCell().textContent = amount === null ? '—' : currency.format(amount);
+    appendRiskAndPayment(line.insertCell(),row);
     return line;
   }));
   byId('more').hidden = state.rows.length <= state.visible;
 }
 
-function showProfile() {
+function showProfile(preserveVisible=false) {
   const company = state.companies.get(state.selected);
   byId('profile').hidden = !company;
   if (!company) return;
-  const p = summarize(company.rows);
+  const buyer=normalize(byId('profileBuyer').value),subject=normalize(byId('profileSubject').value);
+  const entries=company.rows.filter(({row})=>(!buyer||normalize([row.buyer,row.buyerEdrpou].join(' ')).includes(buyer))&&(!subject||normalize([row.title,row.cpv,...(row.subjects||[]).flatMap(s=>[s.name,s.code])].join(' ')).includes(subject)));
+  const p = summarize(entries),payments=paymentSummary(entries);
+  byId('profileScope').textContent='У вибірці: '+entries.length+' із '+company.rows.length+' закупівель переможця.';
   byId('name').textContent = company.name;
   byId('code').textContent = company.fop ? ('ФОП · ІПН ' + (company.taxNumber || 'не підтверджено у відкритих даних')) : 'ЄДРПОУ ' + company.code;
   byId('metrics').replaceChildren(
-    metric(company.rows.length, 'Закупівель із цим переможцем'),
+    metric(entries.length, 'Закупівель із цим переможцем'),
     metric(p.leader ? percent.format(p.share) : '—', 'Частка найбільшого замовника'),
-    metric(p.countedAmounts ? currency.format(p.total) : '—', 'Сума договорів · закупівель: ' + p.countedAmounts)
+    metric(p.countedAmounts ? currency.format(p.total) : '—', 'Сума договорів · закупівель: ' + p.countedAmounts),
+    metric(payments.count?currency.format(payments.signed):'—','Поточні суми договорів, звірених із прямими оплатами ('+payments.count+')'),
+    metric(payments.count?currency.format(payments.paid):'—','Підтверджені прямі оплати 007 за 2026 р.'),
+    metric(payments.difference===null?'—':currency.format(payments.difference),'Різниця лише за прямими оплатами, не борг')
   );
   if (company.fop && !company.verified) byId('signalText').textContent = 'Номер ФОП не підтверджено. Показано лише закупівлю, з якої відкрито профіль.';
   else if (p.knownBuyers < 3) byId('signalText').textContent = 'Замало даних для оцінки. Потрібні щонайменше три закупівлі з відомим замовником.';
@@ -194,8 +299,9 @@ function showProfile() {
     ? ' Частка цього замовника в сумах, де замовник відомий: ' + percent.format(p.leader.amount / p.amountWithKnownBuyer) + '.'
     : '';
   byId('buyerShare').textContent = p.leader ? p.leader.name + ' · ' + p.leader.count + ' із ' + p.knownBuyers + ' закупівель.' + amountShare : 'Дані про замовників відсутні.';
-  state.rows = [...company.rows].sort((a,b) => String(b.row.createdAt).localeCompare(String(a.row.createdAt)));
-  state.visible = 25;
+  showBreakdown(p);
+  state.rows = [...entries].sort((a,b) => String(b.row.createdAt).localeCompare(String(a.row.createdAt)));
+  if(preserveVisible!==true)state.visible = 25;
   showRows();
 }
 
@@ -264,6 +370,8 @@ async function main() {
       showMatches();
     });
     byId('more').addEventListener('click', () => {state.visible += 25; showRows();});
+    byId('profileBuyer').addEventListener('input',()=>showProfile());byId('profileSubject').addEventListener('input',()=>showProfile());byId('buyerSort').addEventListener('change',()=>showProfile(true));
+    byId('verifyShown').addEventListener('click',verifyShown);byId('exportProfile').addEventListener('click',exportRows);
     const params = new URLSearchParams(location.search);
     const requestedPeriod = params.get('period');
     if ([...dropdown.options].some(option => option.value === requestedPeriod)) dropdown.value = requestedPeriod;
