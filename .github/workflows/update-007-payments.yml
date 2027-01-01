@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - scripts/collect-007.mjs
+      - scripts/test-collect-007.mjs
       - .github/workflows/update-007-payments.yml
   schedule:
     - cron: '49 * * * *'
@@ -21,6 +22,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      updated: ${{ steps.collect.outputs.updated }}
+      state: ${{ steps.collect.outputs.state }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,16 +33,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: node scripts/collect-007.mjs
+      - name: Перевірити обробку збоїв 007
+        run: node scripts/test-collect-007.mjs
+      - id: collect
+        env:
+          PAYMENTS_OUTPUT_DIR: payments-007-updated
+        run: node scripts/collect-007.mjs
       - uses: actions/upload-artifact@v4
+        if: steps.collect.outputs.updated != '0'
         with:
           name: payments-007
-          path: data/payments-007/*.json
+          path: payments-007-updated/*.json
           if-no-files-found: error
           retention-days: 1
 
   publish:
     needs: collect
+    if: needs.collect.outputs.updated != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

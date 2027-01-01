@@ -4,10 +4,38 @@ import path from 'node:path';
 const year = 2026;
 const endpoint = 'https://007.org.ua/api/transactions';
 const snapshots = 'data/payments-007';
+// The current site explicitly displays the 2026 budget year. Never overwrite that
+// archive with another year merely because the calendar rolled over.
+const outputDir = process.env.PAYMENTS_OUTPUT_DIR || snapshots;
 const pageSize = 100;
 const payerLimit = 80;
 const refreshAfter = 24 * 60 * 60 * 1000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
+
+class SourceUnavailable extends Error {
+  constructor(message) { super(message); this.name = 'SourceUnavailable'; }
+}
+
+function isTransient(error) {
+  return error instanceof SourceUnavailable || error.name === 'TimeoutError'
+    || error.name === 'AbortError' || (error instanceof TypeError && error.cause);
+}
+
+async function reportRun({completed, attempted, transient, errors, queued, paused}) {
+  const state = paused ? 'source-unavailable' : errors ? 'partial-error'
+    : transient ? 'partial-unavailable' : completed ? 'updated' : 'up-to-date';
+  const message = 'Платники оновлені: ' + completed + ' з ' + attempted
+    + ' перевірених. У черзі: ' + queued + '. Статус: ' + state + '.';
+  console.log(message);
+  if (paused || transient) console.warn('::warning title=007.org.ua тимчасово недоступний::Попередні знімки збережено. Наступний запуск за розкладом.');
+  if (errors) console.warn('::warning title=007 помилки перевірки::' + errors + ' платників не оновлено; попередні знімки збережено.');
+  if (process.env.GITHUB_OUTPUT) await fs.appendFile(process.env.GITHUB_OUTPUT, 'updated=' + completed + '\nstate=' + state + '\n');
+  if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY,
+    '## Оновлення оплат 007 (2026)\n\n' + message + '\n\n'
+    + (paused || transient ? '**Джерело тимчасово недоступне.** Дані, які не вдалося перевірити, не змінено. Наступна спроба за розкладом.\n' : '')
+    + (errors ? '**Помилки перевірки:** ' + errors + '. Деталі у журналі.\n' : '')
+    + (!completed ? 'Нові знімки не опубліковано.\n' : 'Публікуються лише успішно оновлені знімки.\n'));
+}
 
 function paymentName(value) {
   return String(value || '').normalize('NFKC').toLocaleLowerCase('uk')
@@ -37,12 +65,18 @@ async function requestPage(organization, offset, needCount) {
         }),
         signal:AbortSignal.timeout(18000)
       });
-      if (!response.ok) throw new Error('007 HTTP ' + response.status);
+      if (!response.ok) {
+        const reason = '007 HTTP ' + response.status;
+        if (response.status === 408 || response.status === 429 || response.status >= 500) {
+          throw new SourceUnavailable(reason);
+        }
+        throw new Error(reason);
+      }
       const page = await response.json();
       if (!Array.isArray(page.data)) throw new Error('Unexpected 007 response');
       return page;
     } catch (error) {
-      if (attempt === 2) throw error;
+      if (!isTransient(error) || attempt === 2) throw error;
       await sleep(800 * (attempt + 1));
     }
   }
@@ -111,6 +145,7 @@ for (const month of catalog.months || []) {
 }
 
 await fs.mkdir(snapshots,{recursive:true});
+await fs.mkdir(outputDir,{recursive:true});
 const queue = [];
 for (const [payer,keys] of targets) {
   const previous = await readSnapshot(payer);
@@ -121,9 +156,10 @@ for (const [payer,keys] of targets) {
 }
 queue.sort((a,b) => String(a.previous?.updatedAt || '').localeCompare(String(b.previous?.updatedAt || '')));
 const batch = queue.slice(0,payerLimit);
-let completed = 0;
+let completed = 0, attempted = 0, transient = 0, errors = 0, paused = false;
 for (let i = 0; i < batch.length; i += 3) {
-  await Promise.all(batch.slice(i,i + 3).map(async ({payer,keys,previous}) => {
+  const outcomes = await Promise.all(batch.slice(i,i + 3).map(async ({payer,keys,previous}) => {
+    attempted++;
     try {
       const groups = {...previous?.groups};
       const companies = keys.filter(key => /^\d{8}$/.test(key));
@@ -132,13 +168,33 @@ for (let i = 0; i < batch.length; i += 3) {
       }
       const fops = keys.filter(key => key.startsWith('name:'));
       if (fops.length) Object.assign(groups,await collectGroup(payer,fops,true));
+      // A successful HTTP response with an unexpectedly empty existing group is
+      // not evidence that previously published transactions disappeared.
+      if (previous?.year === year && keys.some(key =>
+        Array.isArray(previous.groups?.[key]) && previous.groups[key].length > 0
+        && Array.isArray(groups[key]) && groups[key].length === 0)) {
+        throw new Error('007 returned an empty previously populated group; retained prior snapshot');
+      }
       const snapshot = {year,updatedAt:new Date().toISOString(),groups};
-      await fs.writeFile(path.join(snapshots,payer + '.json'),JSON.stringify(snapshot) + '\n');
+      // Replace only after all requests and pagination for this payer succeed.
+      await fs.writeFile(path.join(outputDir,payer + '.json'),JSON.stringify(snapshot) + '\n');
       completed++;
+      return 'updated';
     } catch (error) {
       console.warn(payer + ': ' + error.message);
+      if (isTransient(error)) { transient++; return 'transient'; }
+      errors++;
+      return 'error';
     }
   }));
+  // Three independent payers exhausted their retries. Avoid hammering the source
+  // for the remaining batch during a systemic outage; keep the same hourly schedule.
+  if (outcomes.length === 3 && outcomes.every(x => x === 'transient')) {
+    paused = true;
+    break;
+  }
 }
-console.log('Платники оновлені: ' + completed + ' з ' + batch.length + '. У черзі: ' + (queue.length - completed));
-if (batch.length && !completed) process.exitCode = 1;
+await reportRun({completed,attempted,transient,errors,queued:queue.length-completed,paused});
+// A handled upstream outage is a warning, not a successful data refresh.
+// Non-transient validation or code failures must remain visible as failed builds.
+if (errors && !completed) process.exitCode = 1;
