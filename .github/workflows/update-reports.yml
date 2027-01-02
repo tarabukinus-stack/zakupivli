@@ -1,0 +1,51 @@
+name: Аналітичні звіти
+on:
+  schedule:
+    - cron: '33 */4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/report-evidence.mjs','scripts/build-report-index.mjs','scripts/report-contract-feed.mjs','scripts/report-treasury.mjs','scripts/report-seed.mjs','reports/**','.github/workflows/update-reports.yml']
+permissions:
+  contents: write
+concurrency:
+  group: report-index
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Restore initial verified cache if needed
+        run: node scripts/report-seed.mjs
+      - name: Test calculations
+        run: node --test tests/report-core.cjs
+      - name: Scan contract feed independently of tenders
+        run: node scripts/report-contract-feed.mjs
+      - name: Refresh report evidence (bounded, stops at rate limit)
+        env:
+          REPORT_LIMIT: '450'
+        run: node scripts/report-evidence.mjs
+      - name: Refresh direct state treasury snapshots
+        run: node scripts/report-treasury.mjs
+      - name: Build report index from procurement and published payment snapshots
+        run: node scripts/build-report-index.mjs
+      - name: Publish report data only
+        run: |
+          git add data/reports
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh analytical reporting index"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+            sleep 5
+          done
+          exit 1
