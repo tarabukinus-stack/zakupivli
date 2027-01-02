@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="uk">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>007 Закупівлі · Аналітичні звіти</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="app-head"><div><a class="back" href="../">← Закупівлі</a><div class="brand">007 · PROZORRO · FINANCE</div><h1>Аналітичні звіти</h1><p>Запорізька область · автоматичний моніторинг</p></div><span class="badge">Аналітика</span></header>
+<main>
+<section class="controls" aria-label="Налаштування звіту">
+<div class="preset"><button type="button" id="week">Поточний тиждень</button><button type="button" id="lastweek">Попередній тиждень</button><button type="button" id="last7">Останні 7 днів</button><button type="button" id="example">28–31.12.2026</button></div>
+<form id="report-form">
+<label>Звіт з<input type="date" id="from" required min="2026-01-01"></label><label>Звіт по<input type="date" id="to" required min="2026-01-01"></label>
+<label>Попередній з<input type="date" id="prevfrom" required min="2026-01-01"></label><label>Попередній по<input type="date" id="prevto" required min="2026-01-01"></label>
+<label>Поріг (строго більше), грн<input id="minimum" type="number" min="0" step="0.01" value="500000" required></label>
+<button class="primary" id="generate">Сформувати звіт</button>
+</form><div class="upload"><label for="csv">ДКСУ: додатково імпортувати CSV з вивантаженням платежів за період</label><input id="csv" type="file" accept=".csv,.tsv,text/csv"><button id="removeCsv" type="button" hidden>Видалити імпорт</button><small id="csvStatus">За замовчуванням використовуються доступні дані ДКСУ та знімки 007.org.ua. Імпорт обробляється лише у вашому браузері.</small></div>
+<div id="status" role="status">Завантаження каталогу…</div>
+<div class="exports"><button id="pdf" disabled>Перегляд / зберегти PDF</button><button id="xlsx" disabled>Експорт Excel (.xlsx)</button></div>
+</section>
+<div id="report" aria-live="polite"></div>
+</main>
+<script src="core.js"></script><script src="xlsx.js"></script><script src="app.js"></script>
+</body></html>
